@@ -309,9 +309,31 @@ Exposed via `.mcp.json` (runs `uvx quail-ea-mcp` over stdio pointing to `QUAIL_E
 
 ---
 
-## 4. Trace-Native Web UI: Components & Wireframes
+## 4. Trace-Native Web UI: Design System, Components & Wireframes
 
 > **Interactive HTML Mockups:** Open [`docs/wireframes/index.html`](./wireframes/index.html) in a browser to inspect clickable, styled mockups of all 10 components below.
+
+### 4.1 Visual Design System, CSS Guidelines & UI Kit (Full Stack Data Lab Aesthetic)
+
+`quail-ea` directly adopts the **Full Stack Data Lab** visual language (`fsdatalab.github.io`, `fsdatalab/quail`, and `fsdatalab/quail-playground`) paired with modern unstructured-data / trace-review UI craft:
+
+- **Typography (Editorial + Dense Data):**
+  - **Display & page/chart titles:** `Lora` (serif, 600/700, `-0.03em` tracking) — gives an editorial, research-grade feel rather than a generic SaaS dashboard.
+  - **UI chrome & conversation prose:** `Inter` (400/500/600, 13–14px default; 65–75ch reading measure in the trace viewer; sentence case everywhere).
+  - **Identifiers, SQL, counts, timers, diffs:** `IBM Plex Mono` / `JetBrains Mono` with `font-variant-numeric: tabular-nums` on every numeric column, metric cell, latency, and cost readout.
+- **Color Palette & Ink Ladder (Hierarchy via Grey Weight, Not Rainbow Pills):**
+  - **Light-first paper canvas** (`--bg: #fffdfd`, `--surface: #ffffff`, `--muted-surface: #fdf5f6`, `--border: #e4e2e2`) with full `.dark` Carnegie Navy support (`#182c4b` background, `#1b3455` card, `#355275` border, `#ef3a47` primary — matching `fsdatalab/quail/docs/app/global.css`).
+  - **Strict grey ink ladder:** `#141414` primary values/titles -> `#3a3838` body -> `#626060` metadata -> `#8a8787` ticks/faint IDs. Never reach for a colored badge where font weight or ink step suffices.
+  - **One signature accent — CMU Crimson (`#C41230`):** brand wordmark, primary CTA, active 2px tab underline, failure/evidence left-stripe, and selected facet row.
+  - **Semantic analytical accents only (bar colors by meaning, never decorative):** DataFusion/structural Steel Teal (`#1f6f8b`), Quail AI operator Plum (`#8a3d7c`), Pass Forest (`#137a45`), Caution Ochre (`#8a5a00`), High-contrast Charcoal (`#252525`) for active pills/toggles.
+- **Unstructured Trace & Qualitative-Coding UX Principles:**
+  - **Editorial marginalia over boxes-inside-boxes:** Traces read like clean documents separated by subtle hairlines, with collapsed `<thinking>` disclosures, single-row tool headers expanding to unified diffs/stderr, and right-margin notes anchored to selected text/spans.
+  - **Inline visual density:** Every Trace List row renders a 10px-tall **inline turn-timeline sparkline** (modeled on `quail-playground`'s trajectory bars) where crimson marks tool errors and plum marks Quail evidence spans. Live Codes renders a compact **live trace-cell matrix** as Arrow batches stream in from Quail.
+  - **Keyboard-first review flow + saturation signal:** `J`/`K` next/prev trace, `P`/`F`/`D` pass/fail/defer, `N` focus marginalia note, `T` toggle thinking blocks, `1–9` quick category assign; persistent progress readout (`14 / 318 reviewed`) and a **Taxonomy Saturation Curve** (distinct failure modes vs. traces reviewed) in Charts.
+- **Recommended Frontend UI Kit Stack:**
+  - **Headless accessible primitives:** **Radix UI** (or **Base UI**) for roving keyboard focus, accessible tree navigation on nested spans, popovers, dialogs, and tabs.
+  - **Styling:** **Tailwind CSS v4** (`@theme inline`) mapped directly to FSDL `:root` / `.dark` CSS custom properties — zero runtime CSS-in-JS.
+  - **Specialized data primitives:** **TanStack Table** (virtualized dense trace tables), **react-resizable-panels** (drag-resizable 3-pane workbench), **CodeMirror 6** (DataFusion/Quail AI-SQL editor), and lightweight custom **SVG / Canvas2D** for span timelines, live cell grids, and Tufte-clean charts (no bloated charting wrappers; no pie charts).
 
 The web UI uses a **3-region shell** (collapsible Left Facet/Nav Rail · Primary Workspace · collapsible Right Drawer that switches cleanly between **Annotation**, **Live Codes**, and **Agent Side Panel**). Every filter, facet, sort, and selection is synchronized to the URL query string so any view can be bookmarked, shared, or fetched as `.json`/`.csv`.
 
