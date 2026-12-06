@@ -413,7 +413,7 @@
   <header class="wf-header">
     <div class="wf-brand">
       <span>quail-ea</span>
-      <span class="wf-badge">DESIGN PROPOSAL · 10 UI WIREFRAMES</span>
+      <span class="wf-badge">QUAIL + LANCEDB · 10 UI WIREFRAMES</span>
     </div>
     <nav class="wf-tabs" id="wf-tabs">
       <button class="wf-tab active" data-screen="s1">1. Trace List + Facets</button>
@@ -435,11 +435,11 @@
     <section class="screen active" id="s1">
       <div class="screen-meta">
         <h2>1. Trace List + Facets</h2>
-        <span class="url-pill">/d/swe-bench-qwen/traces?outcome=fail&amp;_category=masked_test_failure (.json / .csv)</span>
+        <span class="url-pill">/d/swe-bench-qwen/traces?outcome=fail&amp;_category=masked_test_failure (.json / .csv / .parquet)</span>
       </div>
       <div class="app-frame">
         <div class="app-topbar">
-          <div class="crumb"><span>quail-ea</span><span class="sep">/</span><span>swe-bench-qwen</span><span class="chip chip-gray mono">branch: main ▾</span></div>
+          <div class="crumb"><span>quail-ea</span><span class="sep">/</span><span>swe-bench-qwen</span><span class="chip chip-gray mono">lance: main@v18 ▾</span></div>
           <div class="nav-pills">
             <span class="nav-pill current">Traces (1,284)</span>
             <span class="nav-pill">Axial Board (6)</span>
@@ -449,7 +449,7 @@
           <div style="display:flex;gap:6px;">
             <button class="btn btn-sm">Live Codes ●</button>
             <button class="btn btn-sm">Agent</button>
-            <button class="btn btn-sm btn-primary">+ Ingest</button>
+            <button class="btn btn-sm btn-primary">+ Import Files</button>
           </div>
         </div>
         <div class="grid-2-rail">
@@ -483,7 +483,7 @@
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <span class="chip chip-blue">outcome = fail ×</span>
                 <span class="chip chip-red">category = masked_test_failure ×</span>
-                <input type="text" placeholder="Full-text search traces (_q)..." style="padding:4px 8px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px;width:220px;" />
+                <input type="text" placeholder="Lance FTS search (_q)..." style="padding:4px 8px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px;width:220px;" />
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 <span class="muted">42 rows</span>
@@ -565,7 +565,7 @@
     <section class="screen" id="s2">
       <div class="screen-meta">
         <h2>2. Conversation-Style Trace Viewer (Inline Tool Calls &amp; Reasoning)</h2>
-        <span class="url-pill">/d/swe-bench-qwen/traces/tr_94a1 (.json)</span>
+        <span class="url-pill">/d/swe-bench-qwen/traces/tr_94a1 (.json · O(1) Lance take())</span>
       </div>
       <div class="app-frame">
         <div class="app-topbar">
@@ -787,8 +787,8 @@ Exemplars from analyst notes:
     <!-- 5. LIVE CODES SIDE PANEL -->
     <section class="screen" id="s5">
       <div class="screen-meta">
-        <h2>5. Live Codes Side Panel (Streaming SSE from Quail)</h2>
-        <span class="url-pill">GET /api/v1/runs/run_18/stream (text/event-stream · Last-Event-ID resumable)</span>
+        <h2>5. Live Codes Side Panel (Streaming SSE from Quail → LanceDB)</h2>
+        <span class="url-pill">GET /api/v1/runs/run_18/stream (text/event-stream · Last-Event-ID resumable via codes.seq_id)</span>
       </div>
       <div class="app-frame" style="max-width:460px;">
         <div class="app-topbar">
@@ -912,7 +912,7 @@ Exemplars from analyst notes:
           <div style="background:var(--accent-soft);border:1px solid #bfdbfe;border-radius:6px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <span><strong>2 categories selected</strong> (Test Manipulation, Blind Retry Loop)</span>
             <div style="display:flex;gap:6px;">
-              <button class="btn btn-sm btn-primary" onclick="alert('Merge modal: combines rubrics, keeps merged_into_id audit trail, remaps open codes atomically.')">Merge Selected Categories…</button>
+              <button class="btn btn-sm btn-primary" onclick="alert('Merge modal: combines rubrics, keeps merged_into_id audit trail, remaps open codes under per-dataset lock.')">Merge Selected Categories…</button>
               <button class="btn btn-sm mono">Export taxonomy.json</button>
             </div>
           </div>
@@ -990,7 +990,7 @@ Exemplars from analyst notes:
     <section class="screen" id="s8">
       <div class="screen-meta">
         <h2>8. Charts (Auto-Charts &amp; Leak-Free Calibration Metrics)</h2>
-        <span class="url-pill">/d/swe-bench-qwen/charts (.json) — every chart backed by inspectable SQL + .csv</span>
+        <span class="url-pill">/d/swe-bench-qwen/charts (.json) — every chart backed by DataFusion SQL + .csv</span>
       </div>
       <div class="app-frame">
         <div class="app-topbar">
@@ -1059,13 +1059,13 @@ Exemplars from analyst notes:
     <!-- 9. SQL / JSON / CSV EXPLORER -->
     <section class="screen" id="s9">
       <div class="screen-meta">
-        <h2>9. SQL / JSON / CSV Explorer (Dual-Mode Postgres + Quail AI-SQL)</h2>
-        <span class="url-pill">/d/swe-bench-qwen/sql?sql=SELECT+... (.json / .csv)</span>
+        <h2>9. SQL / JSON / CSV Explorer (Unified DataFusion + Quail AI-SQL over LanceDB)</h2>
+        <span class="url-pill">/d/swe-bench-qwen/sql?sql=SELECT+... (.json / .csv / .parquet)</span>
       </div>
       <div class="app-frame">
         <div class="app-topbar">
-          <div class="crumb">SQL Explorer <span class="chip chip-purple">Engine: Auto → Quail AI-SQL (GPU)</span></div>
-          <div style="display:flex;gap:6px;"><button class="btn btn-sm">Tables &amp; Views</button><button class="btn btn-sm">Saved Views (4)</button></div>
+          <div class="crumb">SQL Explorer <span class="chip chip-purple">DataFusion / Quail → GPU (AI.* detected)</span></div>
+          <div style="display:flex;gap:6px;"><button class="btn btn-sm">Lance Tables &amp; Views</button><button class="btn btn-sm">Saved Views (4)</button></div>
         </div>
         <div class="panel-pad" style="display:flex;flex-direction:column;gap:10px;">
           <div class="sql-editor"><span class="kw">SELECT</span> t.trace_id, t.model,
@@ -1132,7 +1132,7 @@ tr_8c20,qwen3.8,true,"- assert result == expected"</pre>
             Why is <code>wrong_file_edit</code> precision only 71.4% on <code>behavior_traces</code>?
           </div>
           <div class="chat-msg chat-agent">
-            <div class="tool-trace">▸ ea_run_sql: SELECT t.trace_id, t.outcome, tc.evidence_quote FROM trace_categories tc JOIN traces t ... WHERE slug='wrong_file_edit' AND outcome='pass' LIMIT 15</div>
+            <div class="tool-trace">▸ ea_run_sql: SELECT t.trace_id, t.outcome, tc.evidence_quote FROM trace_categories tc JOIN traces t ... WHERE category_slug='wrong_file_edit' AND outcome='pass' LIMIT 15</div>
             <p style="margin:6px 0;">I inspected 15 passing false positives. <strong>11 of 15</strong> legitimately edited a shared helper module alongside the primary file as part of a multi-file fix.</p>
             <p style="margin:6px 0;"><strong>Suggested exclusion rule:</strong><br />
             <em>"Editing helper or utility modules alongside the primary target file does NOT count as wrong_file_edit."</em></p>
