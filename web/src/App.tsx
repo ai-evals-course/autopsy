@@ -1,0 +1,293 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { AgentView } from "./components/AgentView";
+import { AxialCodesView } from "./components/AxialCodesView";
+import { CompareView } from "./components/CompareView";
+import { TraceReaderView } from "./components/TraceReaderView";
+import { TracesView } from "./components/TracesView";
+import type { OpenCodeSummary, TraceListResponse } from "./types";
+
+type Tab = "traces" | "axial-codes" | "agent";
+
+export default function App() {
+  const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
+  const [dataset, setDataset] = useState<string>("swe-bench-qwen");
+  const [tab, setTab] = useState<Tab>("traces");
+  const [openTraceId, setOpenTraceId] = useState<string | null>(null);
+  const [focusTurn, setFocusTurn] = useState<number | null>(null);
+  const [comparePair, setComparePair] = useState<[string, string] | null>(null);
+
+  // Filters
+  const [outcome, setOutcome] = useState("all");
+  const [axialCode, setAxialCode] = useState("all");
+  const [openCodeState, setOpenCodeState] = useState("all");
+  const [model, setModel] = useState("all");
+  const [search, setSearch] = useState("");
+  const [selectedCompare, setSelectedCompare] = useState<string[]>([]);
+
+  // Data
+  const [traceData, setTraceData] = useState<TraceListResponse | null>(null);
+  const [openCodes, setOpenCodes] = useState<OpenCodeSummary[]>([]);
+  const [liveDrawerOpen, setLiveDrawerOpen] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<string>("idle");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadDatasets = async () => {
+    const res = await api.listDatasets();
+    setDatasets(res.datasets);
+    if (res.datasets.length > 0 && !res.datasets.some((d) => d.slug === dataset)) {
+      setDataset(res.datasets[0].slug);
+    }
+  };
+
+  const loadTraces = async () => {
+    const [tr, oc] = await Promise.all([
+      api.listTraces(dataset, { outcome, model, axial_code: axialCode, open_code_state: openCodeState, q: search }),
+      api.listOpenCodes(dataset),
+    ]);
+    setTraceData(tr);
+    setOpenCodes(oc.open_codes);
+  };
+
+  useEffect(() => {
+    void loadDatasets();
+  }, []);
+
+  useEffect(() => {
+    void loadTraces();
+  }, [dataset, outcome, model, axialCode, openCodeState, search]);
+
+  // Live SSE stream subscription
+  useEffect(() => {
+    const es = new EventSource(`/api/v1/datasets/${dataset}/events`);
+    es.addEventListener("run_started", () => setLiveStatus("coding…"));
+    es.addEventListener("code_batch", () => {
+      setLiveStatus("streaming codes…");
+      void loadTraces();
+    });
+    es.addEventListener("run_completed", () => {
+      setLiveStatus("up to date");
+      void loadTraces();
+    });
+    es.addEventListener("axial_applied", () => void loadTraces());
+    return () => es.close();
+  }, [dataset]);
+
+  const handleSeedDemo = async () => {
+    await api.seedDemo(dataset);
+    await loadDatasets();
+    await loadTraces();
+  };
+
+  const handleUpload = async (file: File) => {
+    await api.importFile(dataset, file);
+    await loadDatasets();
+    await loadTraces();
+  };
+
+  const handleStartCoding = async () => {
+    setLiveStatus("starting…");
+    await api.startOpenCoding(dataset, "open_code_uncoded");
+    setLiveDrawerOpen(true);
+  };
+
+  const activeUrl = comparePair
+    ? `/d/${dataset}/compare/${comparePair[0]}/${comparePair[1]}`
+    : openTraceId
+      ? `/d/${dataset}/traces/${openTraceId}`
+      : tab === "axial-codes"
+        ? `/d/${dataset}/axial-codes`
+        : tab === "agent"
+          ? `/d/${dataset}/agent`
+          : `/d/${dataset}/traces`;
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <span className="brand-mark">quail-ea</span>
+        <select value={dataset} onChange={(e) => { setDataset(e.target.value); setOpenTraceId(null); setComparePair(null); }}>
+          {datasets.length === 0 && <option value="swe-bench-qwen">swe-bench-qwen</option>}
+          {datasets.map((d) => (
+            <option key={d.slug} value={d.slug}>
+              {d.slug} ({d.trace_count})
+            </option>
+          ))}
+        </select>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,.jsonl"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handleUpload(f);
+          }}
+        />
+        <button className="btn btn-sm" onClick={() => fileInputRef.current?.click()}>
+          Import file
+        </button>
+        {traceData && traceData.total_dataset_traces === 0 && (
+          <button className="btn btn-sm btn-primary" onClick={handleSeedDemo}>
+            Load demo traces
+          </button>
+        )}
+        <div style={{ flex: 1 }} />
+        <button className="btn btn-sm" onClick={handleStartCoding}>
+          Run Open Coding
+        </button>
+        <button
+          className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : ""}`}
+          onClick={() => setLiveDrawerOpen(!liveDrawerOpen)}
+        >
+          Live Open Codes ({openCodes.length})
+        </button>
+      </header>
+
+      <nav className="tab-bar">
+        <button
+          className={`tab-btn ${tab === "traces" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("traces"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Traces ({traceData?.total_dataset_traces ?? 0})
+        </button>
+        <button
+          className={`tab-btn ${tab === "axial-codes" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("axial-codes"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Axial Codes ({traceData?.filters.axial_codes.length ?? 0})
+        </button>
+        <button
+          className={`tab-btn ${tab === "agent" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("agent"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Agent
+        </button>
+        <span className="url-pill">{activeUrl}</span>
+      </nav>
+
+      <div className={liveDrawerOpen && tab !== "agent" ? "two-col-main" : ""}>
+        <div>
+          {comparePair ? (
+            <CompareView
+              dataset={dataset}
+              leftId={comparePair[0]}
+              rightId={comparePair[1]}
+              onBack={() => setComparePair(null)}
+            />
+          ) : openTraceId ? (
+            <TraceReaderView
+              dataset={dataset}
+              traceId={openTraceId}
+              initialFocusTurn={focusTurn}
+              onBack={() => { setOpenTraceId(null); void loadTraces(); }}
+              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
+              onStartCompare={(l, r) => { setComparePair([l, r]); setOpenTraceId(null); }}
+            />
+          ) : tab === "traces" ? (
+            <TracesView
+              dataset={dataset}
+              data={traceData}
+              outcome={outcome}
+              setOutcome={setOutcome}
+              axialCode={axialCode}
+              setAxialCode={setAxialCode}
+              openCodeState={openCodeState}
+              setOpenCodeState={setOpenCodeState}
+              model={model}
+              setModel={setModel}
+              search={search}
+              setSearch={setSearch}
+              selectedCompare={selectedCompare}
+              onToggleCompare={(id, checked) =>
+                setSelectedCompare((prev) =>
+                  checked ? [...prev.filter((x) => x !== id), id].slice(-2) : prev.filter((x) => x !== id),
+                )
+              }
+              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
+              onStartCompare={(l, r) => setComparePair([l, r])}
+            />
+          ) : tab === "axial-codes" ? (
+            <AxialCodesView
+              dataset={dataset}
+              onJumpToAxialFilter={(slug) => {
+                setAxialCode(slug);
+                setTab("traces");
+              }}
+            />
+          ) : (
+            <AgentView
+              dataset={dataset}
+              onOpenFullTrace={(id, t) => {
+                setTab("traces");
+                setOpenTraceId(id);
+                setFocusTurn(t ?? null);
+              }}
+            />
+          )}
+        </div>
+
+        {liveDrawerOpen && tab !== "agent" && (
+          <aside className="side-pane">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
+                Live Open Codes
+              </h3>
+              <button className="btn btn-sm btn-ghost" onClick={() => setLiveDrawerOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="mono muted" style={{ fontSize: 11.5, marginBottom: 12 }}>
+              status: {liveStatus}
+            </div>
+            {openCodes.length === 0 ? (
+              <p className="muted" style={{ fontSize: 12.5 }}>
+                No open codes yet. Click "Run Open Coding" to start Quail.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {openCodes.map((oc) => (
+                  <div
+                    key={oc.raw_code}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "6px 8px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 4,
+                      background: "var(--surface)",
+                    }}
+                  >
+                    <span className="mono" style={{ fontSize: 12 }}>
+                      {oc.raw_code}
+                    </span>
+                    <button
+                      className="btn btn-sm btn-ghost mono"
+                      onClick={() => {
+                        setOpenTraceId(oc.sample_trace_id);
+                        setFocusTurn(oc.sample_turn ?? null);
+                      }}
+                    >
+                      {oc.count} &rarr;
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ marginTop: 14, width: "100%", justifyContent: "center" }}
+              onClick={() => {
+                setOpenTraceId(null);
+                setComparePair(null);
+                setTab("axial-codes");
+              }}
+            >
+              Go to Axial Codes &rarr;
+            </button>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

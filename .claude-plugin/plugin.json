@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "quail-ea",
+  "displayName": "Quail Error Analysis",
+  "version": "0.1.0",
+  "description": "Error-analysis workbench for LLM and agent traces powered by Quail AI-SQL and LanceDB. Import dumped traces, write notes, run background Quail open coding, synthesize Axial Codes, compare traces, and explore in a trace-native web UI.",
+  "author": {
+    "name": "Full Stack Data Lab (CMU)",
+    "url": "https://fsdatalab.github.io/"
+  },
+  "repository": "https://github.com/fsdatalab/quail-ea",
+  "license": "MIT",
+  "keywords": ["quail", "error-analysis", "traces", "lancedb", "evals", "ai-sql"],
+  "skills": "./skills/",
+  "commands": "./commands/",
+  "mcpServers": "./.mcp.json"
+}

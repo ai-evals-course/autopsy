@@ -1,0 +1,456 @@
+"""FastAPI server for quail-ea: Datasette-style .json/.csv/.jsonl/.parquet URLs + SSE + SPA."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from sse_starlette.sse import EventSourceResponse
+
+from quail_ea.agent import DatasetteStyleAgent, build_charts_payload, propose_axial_codes_with_agent
+from quail_ea.config import Settings, get_settings
+from quail_ea.demo_data import seed_demo_dataset
+from quail_ea.importers import import_text_into_store
+from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
+from quail_ea.quail_exec import QuailExecutor, is_ai_sql
+from quail_ea.schemas import (
+    AgentChatRequest,
+    CreateAnnotationRequest,
+    CreateAxialCodeRequest,
+    CreateDatasetRequest,
+    MergeAxialCodesRequest,
+    SqlRequest,
+    StartRunRequest,
+    UpdateAnnotationRequest,
+    UpdateAxialCodeRequest,
+)
+from quail_ea.store import StoreRegistry
+
+
+def _serialize_rows(rows: list[dict[str, Any]], fmt: str, envelope: dict[str, Any] | None = None) -> Response:
+    if fmt == "json":
+        return JSONResponse(envelope if envelope is not None else {"rows": rows})
+
+    if fmt == "jsonl":
+        body = "\n".join(json.dumps(r, default=str) for r in rows)
+        return Response(content=body, media_type="application/x-ndjson")
+
+    if fmt == "csv":
+        buf = io.StringIO()
+        if rows:
+            flat_rows = []
+            for r in rows:
+                flat = {}
+                for k, v in r.items():
+                    if isinstance(v, (dict, list)):
+                        flat[k] = json.dumps(v, default=str)
+                    else:
+                        flat[k] = v
+                flat_rows.append(flat)
+            writer = csv.DictWriter(buf, fieldnames=list(flat_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(flat_rows)
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "inline; filename=export.csv"},
+        )
+
+    if fmt == "parquet":
+        flat_rows = [
+            {k: (json.dumps(v, default=str) if isinstance(v, (dict, list)) else v) for k, v in r.items()}
+            for r in rows
+        ]
+        tbl = pa.Table.from_pylist(flat_rows) if flat_rows else pa.table({})
+        sink = io.BytesIO()
+        pq.write_table(tbl, sink)
+        return Response(
+            content=sink.getvalue(),
+            media_type="application/vnd.apache.parquet",
+            headers={"Content-Disposition": "attachment; filename=export.parquet"},
+        )
+
+    raise HTTPException(status_code=400, detail=f"Unsupported format: {fmt}")
+
+
+def _split_suffix(segment: str) -> tuple[str, str | None]:
+    for ext in (".json", ".csv", ".jsonl", ".parquet"):
+        if segment.endswith(ext):
+            return segment[: -len(ext)], ext[1:]
+    return segment, None
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or get_settings()
+    registry = StoreRegistry(cfg.storage_uri)
+    bus = EventBus()
+    executor = QuailExecutor(cfg)
+    loop = ErrorAnalysisLoop(cfg, executor, bus)
+    agent = DatasetteStyleAgent(cfg, loop)
+
+    app = FastAPI(title="quail-ea", version="0.1.0")
+    app.state.settings = cfg
+    app.state.registry = registry
+    app.state.bus = bus
+    app.state.executor = executor
+    app.state.loop = loop
+    app.state.agent = agent
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "storage_uri": cfg.storage_uri,
+            "quail_endpoint": cfg.quail_endpoint or "local-sim",
+            "quail_model": cfg.quail_model,
+            "quail_device": cfg.quail_device,
+        }
+
+    # -----------------------------------------------------------------------
+    # Datasette-style Read URLs (/d, /d/{dataset}/traces[.json|.csv|.jsonl|.parquet], ...)
+    # -----------------------------------------------------------------------
+
+    @app.get("/d")
+    @app.get("/d.{fmt}")
+    async def list_datasets_view(fmt: str = "json") -> Response:
+        datasets = registry.list_datasets()
+        return _serialize_rows(datasets, fmt, {"datasets": datasets})
+
+    @app.get("/d/{dataset}/traces")
+    @app.get("/d/{dataset}/traces.{fmt}")
+    async def traces_view(
+        dataset: str,
+        fmt: str = "json",
+        outcome: str | None = None,
+        model: str | None = None,
+        axial_code: str | None = None,
+        open_code_state: str | None = None,
+        q: str | None = None,
+        sort: str = "ingested_at_desc",
+        limit: int = Query(default=100, ge=1, le=5000),
+        offset: int = Query(default=0, ge=0),
+    ) -> Response:
+        ds = registry.get_dataset(dataset)
+        result = ds.query_traces(
+            outcome=outcome,
+            model=model,
+            axial_code=axial_code,
+            open_code_state=open_code_state,
+            q=q,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+        )
+        base = f"/d/{dataset}/traces"
+        result["formats"] = {
+            "json": f"{base}.json",
+            "csv": f"{base}.csv",
+            "jsonl": f"{base}.jsonl",
+            "parquet": f"{base}.parquet",
+        }
+        return _serialize_rows(result["rows"], fmt, result)
+
+    @app.get("/d/{dataset}/traces/{trace_id_maybe_ext}")
+    async def trace_detail_view(dataset: str, trace_id_maybe_ext: str) -> Response:
+        trace_id, ext = _split_suffix(trace_id_maybe_ext)
+        ds = registry.get_dataset(dataset)
+        detail = ds.get_trace_detail(trace_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail=f"Trace not found: {trace_id}")
+        return _serialize_rows([detail], ext or "json", detail)
+
+    @app.get("/d/{dataset}/compare/{left_id}/{right_id_maybe_ext}")
+    async def compare_traces_view(dataset: str, left_id: str, right_id_maybe_ext: str) -> Response:
+        right_id, ext = _split_suffix(right_id_maybe_ext)
+        ds = registry.get_dataset(dataset)
+        left = ds.get_trace_detail(left_id)
+        right = ds.get_trace_detail(right_id)
+        if not left or not right:
+            raise HTTPException(status_code=404, detail="One or both traces not found")
+        div_turn = compute_structural_divergence(left, right)
+        saved_cmp = ds.get_comparison(left_id, right_id)
+        payload = {
+            "dataset": dataset,
+            "left": left,
+            "right": right,
+            "structural_div_turn": div_turn,
+            "semantic_divergence": saved_cmp["divergence_summary"] if saved_cmp else None,
+            "semantic_div_turn": saved_cmp["semantic_div_turn"] if saved_cmp else div_turn,
+        }
+        return _serialize_rows([payload], ext or "json", payload)
+
+    @app.get("/d/{dataset}/axial-codes")
+    @app.get("/d/{dataset}/axial-codes.{fmt}")
+    async def axial_codes_view(dataset: str, fmt: str = "json") -> Response:
+        ds = registry.get_dataset(dataset)
+        items = ds.list_axial_codes()
+        return _serialize_rows(items, fmt, {"dataset": dataset, "axial_codes": items})
+
+    @app.get("/d/{dataset}/open-codes")
+    @app.get("/d/{dataset}/open-codes.{fmt}")
+    async def open_codes_view(dataset: str, fmt: str = "json") -> Response:
+        ds = registry.get_dataset(dataset)
+        items = ds.list_active_open_codes()
+        return _serialize_rows(items, fmt, {"dataset": dataset, "open_codes": items})
+
+    @app.get("/d/{dataset}/annotations")
+    @app.get("/d/{dataset}/annotations.{fmt}")
+    async def annotations_view(dataset: str, fmt: str = "json", trace_id: str | None = None) -> Response:
+        ds = registry.get_dataset(dataset)
+        items = ds.list_annotations(trace_id=trace_id)
+        return _serialize_rows(items, fmt, {"dataset": dataset, "annotations": items})
+
+    @app.get("/d/{dataset}/runs")
+    @app.get("/d/{dataset}/runs.{fmt}")
+    async def runs_view(dataset: str, fmt: str = "json") -> Response:
+        ds = registry.get_dataset(dataset)
+        items = ds.list_runs()
+        return _serialize_rows(items, fmt, {"dataset": dataset, "runs": items})
+
+    @app.get("/d/{dataset}/charts")
+    @app.get("/d/{dataset}/charts.{fmt}")
+    async def charts_view(dataset: str, fmt: str = "json") -> Response:
+        ds = registry.get_dataset(dataset)
+        payload = build_charts_payload(ds)
+        return _serialize_rows(list(payload["charts"].values()), fmt, payload)
+
+    @app.get("/d/{dataset}/sql")
+    @app.get("/d/{dataset}/sql.{fmt}")
+    async def sql_get_view(dataset: str, sql: str, fmt: str = "json", dry_run: bool = False) -> Response:
+        ds = registry.get_dataset(dataset)
+        if is_ai_sql(sql):
+            tbls = {"traces": ds.read_arrow("traces"), "behavior_traces": ds.read_arrow("traces")}
+            explain = executor.explain(sql, tbls)
+            if dry_run:
+                return JSONResponse(
+                    {
+                        "engine": "quail",
+                        "explain": explain.__dict__,
+                        "rows": [],
+                    }
+                )
+            rows: list[dict[str, Any]] = []
+            metrics: dict[str, Any] = {}
+            async for batch, m in executor.execute_stream(
+                query_id=f"{dataset}:sql", sql=sql, tables=tbls, task_kind="sql"
+            ):
+                rows.extend(batch)
+                metrics = m
+            return _serialize_rows(rows, fmt, {"engine": "quail", "metrics": metrics, "rows": rows})
+
+        try:
+            cols, rows = ds.execute_datafusion_sql(sql)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"SQL error: {exc}") from exc
+        return _serialize_rows(rows, fmt, {"engine": "datafusion", "columns": cols, "rows": rows})
+
+    @app.post("/api/v1/datasets/{dataset}/sql")
+    async def sql_post_view(dataset: str, body: SqlRequest) -> Response:
+        return await sql_get_view(dataset=dataset, sql=body.sql, fmt="json", dry_run=body.dry_run)
+
+    # -----------------------------------------------------------------------
+    # Mutations & Streaming API (/api/v1/...)
+    # -----------------------------------------------------------------------
+
+    @app.post("/api/v1/datasets")
+    async def create_dataset(body: CreateDatasetRequest) -> dict[str, Any]:
+        ds = registry.create_dataset(body.slug)
+        return {"slug": ds.slug, "url": f"/d/{ds.slug}/traces"}
+
+    @app.post("/api/v1/datasets/{dataset}/seed-demo")
+    async def seed_demo(dataset: str) -> dict[str, Any]:
+        ds = registry.create_dataset(dataset)
+        return await seed_demo_dataset(ds)
+
+    @app.post("/api/v1/datasets/{dataset}/import")
+    async def import_traces(
+        dataset: str,
+        request: Request,
+        file: UploadFile | None = File(default=None),
+        fmt: str = Query(default="auto"),
+        scrub_secrets: bool = Query(default=True),
+    ) -> dict[str, Any]:
+        ds = registry.create_dataset(dataset)
+        if file is not None:
+            raw_bytes = await file.read()
+            raw_text = raw_bytes.decode("utf-8", errors="replace")
+            source_name = file.filename or "upload.jsonl"
+        else:
+            raw_bytes = await request.body()
+            raw_text = raw_bytes.decode("utf-8", errors="replace")
+            source_name = "payload.jsonl"
+        res = import_text_into_store(ds, raw_text, fmt=fmt, source_name=source_name, scrub_secrets=scrub_secrets)
+        bus.publish(dataset, "traces_imported", res)
+        return res
+
+    @app.post("/api/v1/datasets/{dataset}/annotations")
+    async def create_annotation(dataset: str, body: CreateAnnotationRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        ann = await ds.add_annotation(body.model_dump())
+        bus.publish(dataset, "annotation_added", ann)
+        if body.trigger_rerun and body.is_exemplar:
+            loop.schedule_open_coding_after_note_change(ds)
+        return ann
+
+    @app.patch("/api/v1/datasets/{dataset}/annotations/{annotation_id}")
+    async def update_annotation(
+        dataset: str, annotation_id: str, body: UpdateAnnotationRequest
+    ) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        updated = await ds.update_annotation(annotation_id, body.model_dump(exclude_none=True))
+        if not updated:
+            raise HTTPException(status_code=404, detail="Annotation not found")
+        bus.publish(dataset, "annotation_updated", updated)
+        loop.schedule_open_coding_after_note_change(ds)
+        return updated
+
+    @app.delete("/api/v1/datasets/{dataset}/annotations/{annotation_id}")
+    async def delete_annotation(dataset: str, annotation_id: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        ok = await ds.delete_annotation(annotation_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Annotation not found")
+        bus.publish(dataset, "annotation_deleted", {"annotation_id": annotation_id})
+        loop.schedule_open_coding_after_note_change(ds)
+        return {"deleted": True, "annotation_id": annotation_id}
+
+    @app.get("/api/v1/datasets/{dataset}/prompt-preview")
+    async def prompt_preview(dataset: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        return loop.preview_open_coding(ds)
+
+    @app.post("/api/v1/datasets/{dataset}/runs")
+    async def start_run(dataset: str, body: StartRunRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        if body.run_type in ("open_code_uncoded", "open_code_refresh"):
+            mode = "uncoded_first" if body.run_type == "open_code_uncoded" else "refresh_all"
+            return await loop.start_open_coding_run(
+                ds, mode=mode, limit=body.limit, dry_run=body.dry_run
+            )
+        if body.run_type == "axial_apply":
+            return await loop.apply_axial_codes_with_quail(ds)
+        if body.run_type == "divergence":
+            return await loop.run_semantic_divergence(ds)
+        raise HTTPException(status_code=400, detail=f"Unsupported run_type: {body.run_type}")
+
+    @app.post("/api/v1/datasets/{dataset}/runs/cancel")
+    async def cancel_run(dataset: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        cancelled = await loop.cancel_active_run(ds)
+        return {"cancelled_query_id": cancelled}
+
+    @app.get("/api/v1/datasets/{dataset}/events")
+    async def dataset_events(dataset: str, request: Request):
+        queue = bus.subscribe(dataset)
+
+        async def _gen():
+            try:
+                yield {"event": "connected", "data": json.dumps({"dataset": dataset})}
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                        yield {"event": msg["event"], "data": json.dumps(msg["data"], default=str)}
+                    except asyncio.TimeoutError:
+                        yield {"event": "ping", "data": "{}"}
+            finally:
+                bus.unsubscribe(dataset, queue)
+
+        import asyncio
+
+        return EventSourceResponse(_gen())
+
+    @app.post("/api/v1/datasets/{dataset}/axial-codes")
+    async def create_axial_code(dataset: str, body: CreateAxialCodeRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        return await ds.upsert_axial_code(body.model_dump())
+
+    @app.patch("/api/v1/datasets/{dataset}/axial-codes/{axial_id}")
+    async def update_axial_code(
+        dataset: str, axial_id: str, body: UpdateAxialCodeRequest
+    ) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        updated = await ds.update_axial_code(axial_id, body.model_dump(exclude_none=True))
+        if not updated:
+            raise HTTPException(status_code=404, detail="Axial code not found")
+        return updated
+
+    @app.post("/api/v1/datasets/{dataset}/axial-codes/merge")
+    async def merge_axial_codes(dataset: str, body: MergeAxialCodesRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        try:
+            return await ds.merge_axial_codes(
+                body.source_ids,
+                target_name=body.target_name,
+                target_definition=body.target_definition,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/v1/datasets/{dataset}/axial-codes/propose")
+    async def propose_axial_codes(dataset: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        items = await propose_axial_codes_with_agent(ds)
+        return {"dataset": dataset, "axial_codes": items}
+
+    @app.post("/api/v1/datasets/{dataset}/axial-codes/apply")
+    async def apply_axial_codes(dataset: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        return await loop.apply_axial_codes_with_quail(ds)
+
+    @app.post("/api/v1/datasets/{dataset}/compare/divergence")
+    async def run_divergence(
+        dataset: str,
+        left_id: str | None = None,
+        right_id: str | None = None,
+    ) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        return await loop.run_semantic_divergence(ds, left_id=left_id, right_id=right_id)
+
+    @app.post("/api/v1/datasets/{dataset}/agent/chat")
+    async def agent_chat(dataset: str, body: AgentChatRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        return await agent.chat(
+            ds,
+            message=body.message,
+            panel_path=body.panel_path,
+            history=body.history,
+        )
+
+    # -----------------------------------------------------------------------
+    # Serve built React/Vite SPA when web/dist exists
+    # -----------------------------------------------------------------------
+    dist_dir = (
+        Path(cfg.web_dist_dir)
+        if cfg.web_dist_dir
+        else Path(__file__).resolve().parents[2] / "web" / "dist"
+    )
+    if dist_dir.exists() and (dist_dir / "index.html").exists():
+        assets_dir = dist_dir / "assets"
+        if assets_dir.exists():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+        @app.get("/")
+        @app.get("/ui/{rest:path}")
+        async def serve_spa(rest: str = "") -> FileResponse:
+            return FileResponse(str(dist_dir / "index.html"))
+
+    return app

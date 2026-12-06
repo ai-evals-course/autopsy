@@ -1,0 +1,59 @@
+[project]
+name = "quail-ea"
+version = "0.1.0"
+description = "Quail error-analysis workbench and Claude Code plugin backed by LanceDB and Quail AI-SQL"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "lancedb>=0.21.0",
+    "pyarrow>=18.0.0",
+    "datafusion>=43.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sse-starlette>=2.2.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "python-multipart>=0.0.17",
+    "httpx>=0.28.0",
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+    "mcp>=1.3.0",
+]
+
+[project.optional-dependencies]
+quail = [
+    "quail-engine[server]",
+]
+modal = [
+    "modal>=0.70.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.8.0",
+]
+
+[project.scripts]
+quail-ea = "quail_ea.cli:app"
+quail-ea-mcp = "quail_ea.mcp_server:main"
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quail_ea"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

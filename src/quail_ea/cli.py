@@ -1,0 +1,114 @@
+"""CLI entrypoint (`quail-ea serve`, `quail-ea import`, `quail-ea demo`, `quail-ea mcp`)."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Optional
+
+import typer
+import uvicorn
+from rich.console import Console
+from rich.table import Table
+
+from quail_ea.config import get_settings
+from quail_ea.demo_data import seed_demo_dataset
+from quail_ea.importers import import_path_into_store
+from quail_ea.server import create_app
+from quail_ea.store import StoreRegistry
+
+app = typer.Typer(name="quail-ea", help="Quail error-analysis workbench backed by LanceDB & Quail AI-SQL.")
+console = Console()
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", help="Bind host"),
+    port: int = typer.Option(8420, help="Bind port"),
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root (local path or s3://...)"),
+    quail_endpoint: Optional[str] = typer.Option(None, help="Remote/Modal quail-server gRPC endpoint"),
+    model: str = typer.Option("qwen4-35b-a3b-fp8", help="Quail model name"),
+    device: str = typer.Option("h100-sxm", help="Quail GPU device"),
+) -> None:
+    """Start the quail-ea web UI and Datasette-style API server."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    if quail_endpoint:
+        cfg.quail_endpoint = quail_endpoint
+    cfg.quail_model = model
+    cfg.quail_device = device
+
+    console.print(f"[bold red]quail-ea[/bold red] serving on http://{host}:{port}")
+    console.print(f"  LanceDB storage : {cfg.storage_uri}")
+    console.print(f"  Quail execution : {cfg.quail_endpoint or 'local-sim (set --quail-endpoint for GPU)'} ({cfg.quail_model})")
+
+    fastapi_app = create_app(cfg)
+    uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
+
+
+@app.command("import")
+def import_cmd(
+    path: Path = typer.Argument(..., help="File or directory of dumped traces (JSONL, OTLP, Claude Code, Langfuse, Braintrust)"),
+    dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
+    fmt: str = typer.Option("auto", "--format", "-f", help="Format: auto|claude_code|otlp|langfuse|braintrust|jsonl"),
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
+    no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction on import"),
+) -> None:
+    """Batch-import dumped trace files into a LanceDB dataset."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    reg = StoreRegistry(cfg.storage_uri)
+    ds = reg.create_dataset(dataset)
+    res = import_path_into_store(ds, path, fmt=fmt, scrub_secrets=not no_scrub)
+    console.print(f"Imported into [bold]{dataset}[/bold]: {res}")
+
+
+@app.command()
+def demo(
+    dataset: str = typer.Option("swe-bench-qwen", help="Demo dataset slug"),
+    host: str = typer.Option("127.0.0.1", help="Bind host"),
+    port: int = typer.Option(8420, help="Bind port"),
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
+    seed_only: bool = typer.Option(False, help="Seed demo data and exit without starting server"),
+) -> None:
+    """Seed a realistic multi-turn demo dataset and launch quail-ea."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    reg = StoreRegistry(cfg.storage_uri)
+    ds = reg.create_dataset(dataset)
+    res = asyncio.run(seed_demo_dataset(ds))
+    console.print(f"Seeded demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
+    if not seed_only:
+        serve(host=host, port=port, storage=cfg.storage_uri, quail_endpoint=cfg.quail_endpoint, model=cfg.quail_model, device=cfg.quail_device)
+
+
+@app.command("datasets")
+def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB storage root")) -> None:
+    """List LanceDB datasets in the storage root."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    reg = StoreRegistry(cfg.storage_uri)
+    tbl = Table(title="quail-ea Datasets")
+    tbl.add_column("Dataset")
+    tbl.add_column("Traces", justify="right")
+    tbl.add_column("Notes", justify="right")
+    tbl.add_column("Axial Codes", justify="right")
+    for item in reg.list_datasets():
+        tbl.add_row(item["slug"], str(item["trace_count"]), str(item["note_count"]), str(item["axial_code_count"]))
+    console.print(tbl)
+
+
+@app.command()
+def mcp() -> None:
+    """Run the quail-ea MCP server over stdio (used by the Claude Code plugin)."""
+    from quail_ea.mcp_server import main as mcp_main
+
+    mcp_main()
+
+
+if __name__ == "__main__":
+    app()

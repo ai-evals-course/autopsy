@@ -1,0 +1,125 @@
+import type {
+  AgentChatResponse,
+  AnnotationItem,
+  AxialCodeItem,
+  ChartSpec,
+  ComparePayload,
+  OpenCodeSummary,
+  TraceDetail,
+  TraceListResponse,
+} from "./types";
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`${res.status}: ${txt}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  listDatasets: () => req<{ datasets: Array<{ slug: string; trace_count: number; note_count: number; axial_code_count: number }> }>("/d.json"),
+
+  seedDemo: (dataset: string) =>
+    req<{ dataset: string; imported_traces: number }>(`/api/v1/datasets/${dataset}/seed-demo`, { method: "POST" }),
+
+  importFile: async (dataset: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{ format: string; imported_traces: number; imported_spans: number }>(
+      `/api/v1/datasets/${dataset}/import`,
+      { method: "POST", body: fd },
+    );
+  },
+
+  listTraces: (
+    dataset: string,
+    params: { outcome?: string; model?: string; axial_code?: string; open_code_state?: string; q?: string },
+  ) => {
+    const sp = new URLSearchParams();
+    if (params.outcome && params.outcome !== "all") sp.set("outcome", params.outcome);
+    if (params.model && params.model !== "all") sp.set("model", params.model);
+    if (params.axial_code && params.axial_code !== "all") sp.set("axial_code", params.axial_code);
+    if (params.open_code_state && params.open_code_state !== "all") sp.set("open_code_state", params.open_code_state);
+    if (params.q?.trim()) sp.set("q", params.q.trim());
+    const qs = sp.toString();
+    return req<TraceListResponse>(`/d/${dataset}/traces.json${qs ? `?${qs}` : ""}`);
+  },
+
+  getTrace: (dataset: string, traceId: string) => req<TraceDetail>(`/d/${dataset}/traces/${traceId}.json`),
+
+  compareTraces: (dataset: string, leftId: string, rightId: string) =>
+    req<ComparePayload>(`/d/${dataset}/compare/${leftId}/${rightId}.json`),
+
+  runSemanticDivergence: (dataset: string, leftId?: string, rightId?: string) => {
+    const sp = new URLSearchParams();
+    if (leftId) sp.set("left_id", leftId);
+    if (rightId) sp.set("right_id", rightId);
+    return req<{ comparisons: Array<{ divergence_summary: string }> }>(
+      `/api/v1/datasets/${dataset}/compare/divergence?${sp.toString()}`,
+      { method: "POST" },
+    );
+  },
+
+  listAnnotations: (dataset: string) =>
+    req<{ annotations: AnnotationItem[] }>(`/d/${dataset}/annotations.json`),
+
+  addAnnotation: (dataset: string, traceId: string, noteText: string, turnNumber = 0) =>
+    req<AnnotationItem>(`/api/v1/datasets/${dataset}/annotations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trace_id: traceId, note_text: noteText, turn_number: turnNumber }),
+    }),
+
+  deleteAnnotation: (dataset: string, annotationId: string) =>
+    req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/annotations/${annotationId}`, { method: "DELETE" }),
+
+  promptPreview: (dataset: string) =>
+    req<{ instruction_text: string; compiled_sql: string; explain: { estimated_wall_s: number; estimated_usd: number; model: string } }>(
+      `/api/v1/datasets/${dataset}/prompt-preview`,
+    ),
+
+  startOpenCoding: (dataset: string, runType: "open_code_uncoded" | "open_code_refresh" = "open_code_uncoded") =>
+    req<{ run_id: string }>(`/api/v1/datasets/${dataset}/runs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run_type: runType }),
+    }),
+
+  listOpenCodes: (dataset: string) =>
+    req<{ open_codes: OpenCodeSummary[] }>(`/d/${dataset}/open-codes.json`),
+
+  listAxialCodes: (dataset: string) =>
+    req<{ axial_codes: AxialCodeItem[] }>(`/d/${dataset}/axial-codes.json`),
+
+  proposeAxialCodes: (dataset: string) =>
+    req<{ axial_codes: AxialCodeItem[] }>(`/api/v1/datasets/${dataset}/axial-codes/propose`, { method: "POST" }),
+
+  updateAxialCode: (dataset: string, id: string, patch: { name?: string; definition?: string; status?: string }) =>
+    req<AxialCodeItem>(`/api/v1/datasets/${dataset}/axial-codes/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+
+  mergeAxialCodes: (dataset: string, sourceIds: string[]) =>
+    req<AxialCodeItem>(`/api/v1/datasets/${dataset}/axial-codes/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source_ids: sourceIds }),
+    }),
+
+  applyAxialCodes: (dataset: string) =>
+    req<{ links_written: number }>(`/api/v1/datasets/${dataset}/axial-codes/apply`, { method: "POST" }),
+
+  getCharts: (dataset: string) =>
+    req<{ dataset: string; charts: Record<string, ChartSpec> }>(`/d/${dataset}/charts.json`),
+
+  agentChat: (dataset: string, message: string, panelPath: string | null) =>
+    req<AgentChatResponse>(`/api/v1/datasets/${dataset}/agent/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, panel_path: panelPath }),
+    }),
+};

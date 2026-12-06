@@ -1,0 +1,85 @@
+"""End-to-end FastAPI tests: Datasette URLs (.json/.csv/.jsonl/.parquet), Compare, Axial Codes, Agent."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from quail_ea.config import Settings
+from quail_ea.server import create_app
+
+
+def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
+    app = create_app(Settings(storage_uri=str(tmp_path)))
+    client = TestClient(app)
+
+    # Seed demo dataset
+    r = client.post("/api/v1/datasets/swe-bench-qwen/seed-demo")
+    assert r.status_code == 200
+    tids = r.json()["trace_ids"]
+
+    # Datasets list
+    assert client.get("/d.json").status_code == 200
+
+    # Traces in all 4 Datasette formats
+    rj = client.get("/d/swe-bench-qwen/traces.json?outcome=fail")
+    assert rj.status_code == 200
+    assert rj.json()["total_count"] == 5
+
+    rcsv = client.get("/d/swe-bench-qwen/traces.csv?outcome=fail")
+    assert rcsv.status_code == 200
+    assert "trace_id" in rcsv.text
+
+    rjsonl = client.get("/d/swe-bench-qwen/traces.jsonl")
+    assert rjsonl.status_code == 200
+    assert len(rjsonl.text.strip().splitlines()) == 6
+
+    rparq = client.get("/d/swe-bench-qwen/traces.parquet")
+    assert rparq.status_code == 200
+    assert rparq.content[:4] == b"PAR1"
+
+    # Full trace detail + note add/delete
+    qwen_id = tids["django__14915_qwen"]
+    sonnet_id = tids["django__14915_sonnet"]
+    det = client.get(f"/d/swe-bench-qwen/traces/{qwen_id}.json").json()
+    assert len(det["turns"]) == 8
+    assert [t["turn"] for t in det["turns"]] == [1, 2, 3, 4, 5, 6, 7, 8]
+
+    add_note = client.post(
+        "/api/v1/datasets/swe-bench-qwen/annotations",
+        json={"trace_id": qwen_id, "note_text": "Skipped test at turn 6", "trigger_rerun": False},
+    )
+    assert add_note.status_code == 200
+    ann_id = add_note.json()["annotation_id"]
+    del_note = client.delete(f"/api/v1/datasets/swe-bench-qwen/annotations/{ann_id}")
+    assert del_note.status_code == 200
+
+    # Compare endpoint
+    cmp = client.get(f"/d/swe-bench-qwen/compare/{qwen_id}/{sonnet_id}.json")
+    assert cmp.status_code == 200
+    assert cmp.json()["structural_div_turn"] == 5
+    assert cmp.json()["semantic_divergence"] is not None
+
+    # Unified DataFusion SQL endpoint
+    sql_r = client.get("/d/swe-bench-qwen/sql.json", params={"sql": "SELECT COUNT(*) AS c FROM traces"})
+    assert sql_r.status_code == 200
+    assert sql_r.json()["rows"][0]["c"] == 6
+
+    # Simon Willison-style Agent chat returning inline chart + show_in_panel
+    agent_r = client.post(
+        "/api/v1/datasets/swe-bench-qwen/agent/chat",
+        json={"message": "Chart failure modes by model", "panel_path": "/d/swe-bench-qwen/traces"},
+    )
+    assert agent_r.status_code == 200
+    body = agent_r.json()
+    assert body["inline_chart"] is not None
+    assert body["show_in_panel"]["kind"] == "chart"
+
+    # Agent compare via show_in_panel
+    agent_cmp = client.post(
+        "/api/v1/datasets/swe-bench-qwen/agent/chat",
+        json={"message": "Compare fail vs pass on django__14915"},
+    )
+    assert agent_cmp.status_code == 200
+    assert agent_cmp.json()["show_in_panel"]["kind"] == "compare"
