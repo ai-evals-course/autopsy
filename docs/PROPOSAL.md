@@ -326,16 +326,21 @@ Exposed via `.mcp.json` (runs `uvx quail-ea-mcp` over stdio pointing to `QUAIL_E
   - **Strict grey ink ladder:** `#141414` primary values/titles -> `#3a3838` body -> `#626060` metadata -> `#8a8787` ticks/faint IDs. Never reach for a colored badge where font weight or ink step suffices.
   - **One signature accent — CMU Crimson (`#C41230`):** brand wordmark, primary CTA, active 2px tab underline, failure/evidence left-stripe, and selected facet row.
   - **Semantic analytical accents only (bar colors by meaning, never decorative):** DataFusion/structural Steel Teal (`#1f6f8b`), Quail AI operator Plum (`#8a3d7c`), Pass Forest (`#137a45`), Caution Ochre (`#8a5a00`), High-contrast Charcoal (`#252525`) for active pills/toggles.
+- **Datasette-Simple Information Architecture (4 Pages, Progressive Disclosure):**
+  Instead of 10 separate crowded dashboards, the entire app stays calm and obvious with **4 top-level pages** — all 10 components live naturally inside them via lightweight disclosures and optional slide-over drawers:
+  1. **`Traces` (`/d/{dataset}`):** Search bar, Datasette-style inline facet boxes (`outcome`, `category`, `model`), and a clean scannable trace table with `.json`/`.csv`/`.parquet` links. Two optional right-hand slide-over panels — **Live Codes** (streaming Quail open codes) and **Agent** — open only when clicked.
+  2. **`Trace` (`/d/{dataset}/traces/{id}`):** Clean 2-column reading view — conversation transcript on the left (collapsed `<thinking>`, inline tool call/diff boxes) and a single **Note** box on the right, with a collapsible **Generated Prompt (`vN`)** disclosure right underneath and a **Compare** toggle at the top (showing the Quail `AI.MAP` semantic divergence summary + split diff).
+  3. **`Categories` (`/d/{dataset}/categories`):** Simple axial-coding table to rename, select & **Merge**, and **Propagate** categories into facets, with two clean summary **Charts** directly below.
+  4. **`SQL` (`/d/{dataset}/sql`):** Datasette's SQL page — one SQL editor (CPU DataFusion or Quail `AI.*` GPU), `Run` + `Explain ($)`, and a clean Table / `.json` / `.csv` result view.
 - **Unstructured Trace & Qualitative-Coding UX Principles:**
-  - **Editorial marginalia over boxes-inside-boxes:** Traces read like clean documents separated by subtle hairlines, with collapsed `<thinking>` disclosures, single-row tool headers expanding to unified diffs/stderr, and right-margin notes anchored to selected text/spans.
-  - **Inline visual density:** Every Trace List row renders a 10px-tall **inline turn-timeline sparkline** (modeled on `quail-playground`'s trajectory bars) where crimson marks tool errors and plum marks Quail evidence spans. Live Codes renders a compact **live trace-cell matrix** as Arrow batches stream in from Quail.
-  - **Keyboard-first review flow + saturation signal:** `J`/`K` next/prev trace, `P`/`F`/`D` pass/fail/defer, `N` focus marginalia note, `T` toggle thinking blocks, `1–9` quick category assign; persistent progress readout (`14 / 318 reviewed`) and a **Taxonomy Saturation Curve** (distinct failure modes vs. traces reviewed) in Charts.
+  - **Editorial reading over boxes-inside-boxes:** Traces read like clean documents separated by subtle hairlines, with collapsed `<thinking>` disclosures and inline tool outputs.
+  - **Keyboard-first review flow:** `J`/`K` next/prev trace, `N` focus note, `T` toggle thinking blocks. No noisy metric banners, minimaps, or decorative badges competing with the trace text.
 - **Recommended Frontend UI Kit Stack:**
-  - **Headless accessible primitives:** **Radix UI** (or **Base UI**) for roving keyboard focus, accessible tree navigation on nested spans, popovers, dialogs, and tabs.
+  - **Headless accessible primitives:** **Radix UI** (or **Base UI**) for accessible disclosures, dialogs, and keyboard navigation.
   - **Styling:** **Tailwind CSS v4** (`@theme inline`) mapped directly to FSDL `:root` / `.dark` CSS custom properties — zero runtime CSS-in-JS.
-  - **Specialized data primitives:** **TanStack Table** (virtualized dense trace tables), **react-resizable-panels** (drag-resizable 3-pane workbench), **CodeMirror 6** (DataFusion/Quail AI-SQL editor), and lightweight custom **SVG / Canvas2D** for span timelines, live cell grids, and Tufte-clean charts (no bloated charting wrappers; no pie charts).
+  - **Specialized data primitives:** **TanStack Table** (virtualized trace table), **CodeMirror 6** (DataFusion/Quail AI-SQL editor), and lightweight custom **SVG** for simple horizontal bar / model comparison charts (no bloated charting wrappers; no pie charts).
 
-The web UI uses a **3-region shell** (collapsible Left Facet/Nav Rail · Primary Workspace · collapsible Right Drawer that switches cleanly between **Annotation**, **Live Codes**, and **Agent Side Panel**). Every filter, facet, sort, and selection is synchronized to the URL query string so any view can be bookmarked, shared, or fetched as `.json`/`.csv`.
+Every filter, facet, sort, and query is synchronized to the URL query string so any view can be bookmarked, shared, or fetched directly as `.json` / `.csv` / `.parquet`.
 
 ---
 
