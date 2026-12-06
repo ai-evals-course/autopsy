@@ -121,15 +121,14 @@ sequenceDiagram
     API->>Lance: trace_categories.merge_insert(batches) + refresh bitmap index
 ```
 
-### 2.3 Where Quail Runs (GPU Host vs. Local)
+### 2.3 Where Quail Runs (Modal Managed Slots & Remote Self-Hosted GPU Box)
 
-Quail (`quail-engine`) requires Python 3.12 and a supported CUDA GPU (`b200`, `h100-sxm`, `rtx-pro-6000-blackwell-server`, or `l40s`). It cannot execute models on a laptop CPU. `quail-ea` isolates all GPU communication behind a single `QuailExecutor` interface speaking Arrow Flight gRPC (`quail.Session(endpoint=...)`), supporting three deployment modes:
+Quail (`quail-engine`) requires Python 3.12 and a supported CUDA GPU (`h100-sxm`, `b200`, `rtx-pro-6000-blackwell-server`, or `l40s`). It cannot execute models on a laptop CPU. `quail-ea` isolates all GPU communication behind a single `QuailExecutor` interface speaking Arrow Flight gRPC (`quail.Session(endpoint=...)`), supporting two first-class deployment modes with **`qwen4-35b-a3b-fp8`** as the default model:
 
 | Mode | Topology | Default Model | Best For |
 | --- | --- | --- | --- |
-| **1. Modal Managed Slots (Recommended Default)** | CPU control plane connects to a pool of Modal-hosted `quail-server` containers (1 GPU per slot, scale-to-zero after 15 min idle, shared `quail-hf-cache` and `quail-kernel-cache` volumes — exact pattern proven in `fsdatalab/quail-playground`). When LanceDB is on S3/R2, Modal slots can read the Lance URI directly (zero upload from laptop). | `qwen3.8-27b-fp8` on `h100-sxm` (or `qwen3.8-27b-nvfp4` on `b200`) | Zero-ops teams, hosted SaaS, individual Claude Code users with a Modal account. |
-| **2. Remote Self-Hosted GPU Box** | User runs `quail-server --model qwen3.8-27b-fp8 --device h100-sxm --listen 127.0.0.1:50051` on a lab server / Slurm node / cloud VM; control plane connects over Tailscale, WireGuard, or SSH tunnel with `QUAIL_SERVER_TOKEN`. | `qwen3.8-27b-fp8` (`h100-sxm`) or `qwen3-32b-fp8` (`l40s`) | Academic labs (CMU/FSDL), enterprises with on-prem GPUs or strict data residency. |
-| **3. Local GPU Workstation** | Control plane, local LanceDB directory, and `quail-server` run on the same Linux CUDA host (`grpc://127.0.0.1:50051`, or direct embedded `quail.Session` over Lance `TableProvider`). | Matches local GPU | Single-machine workstation users. |
+| **1. Modal Managed Slots (Recommended Default)** | CPU control plane connects to a pool of Modal-hosted `quail-server` containers (1 GPU per slot, scale-to-zero after 15 min idle, shared `quail-hf-cache` and `quail-kernel-cache` volumes — exact pattern proven in `fsdatalab/quail-playground`). When LanceDB is on S3/R2, Modal slots read the Lance URI directly (zero upload from laptop). | `qwen4-35b-a3b-fp8` on `h100-sxm` (or `b200`) | Zero-ops teams, hosted SaaS, individual Claude Code users with a Modal account. |
+| **2. Remote Self-Hosted GPU Box** | User runs `quail-server --model qwen4-35b-a3b-fp8 --device h100-sxm --listen 127.0.0.1:50051` on a lab server, Slurm node, cloud GPU VM, or Linux GPU workstation; control plane connects over Tailscale, WireGuard, SSH tunnel (or `127.0.0.1:50051` when co-located) with `QUAIL_SERVER_TOKEN`. | `qwen4-35b-a3b-fp8` (`h100-sxm` / `b200` / `rtx-pro-6000-blackwell-server`) or `qwen3-32b-fp8` (`l40s`) | Academic labs (CMU/FSDL), enterprises with on-prem GPUs, strict data residency. |
 
 **Key operational constraints from Quail Server:**
 - **One query per slot at a time:** `quail-server` queues concurrent queries FIFO on a single worker. To keep interactive UI responsive (an ad-hoc SQL query shouldn't block behind a 20,000-trace open-coding sweep), Modal/multi-GPU deployments partition into **Interactive slots** (short queries, pilot samples, axial clustering) and **Background slots** (full-corpus open coding and label propagation).
@@ -210,7 +209,7 @@ Because `quail-ea` is built for **dumped trace file imports + human-paced error 
 #### Lance Versioning & Branching for Experiments
 - **Do NOT branch per open-coding re-run.** Prompt iterations live as versioned rows (`prompt_versions`, `runs`, `codes`) on the default branch.
 - **DO use Lance's native Git-style branching & tagging** for high-level experiment forks:
-  1. **"Fork Analysis" (Experiment Sandboxes):** Zero-copy shallow branch of a dataset (`POST /api/v1/datasets/{slug}/branches`) to test a radically different axial taxonomy, compare judge models (`qwen3.8-27b-fp8` vs `qwen3-4b-fp8`), or run independent dual-coding before computing inter-annotator agreement (Cohen's κ).
+  1. **"Fork Analysis" (Experiment Sandboxes):** Zero-copy shallow branch of a dataset (`POST /api/v1/datasets/{slug}/branches`) to test a radically different axial taxonomy, compare judge models (`qwen4-35b-a3b-fp8` vs `qwen3-4b-fp8`), or run independent dual-coding before computing inter-annotator agreement (Cohen's κ).
   2. **Immutable Eval Snapshots:** Tag Lance dataset versions (`snapshot/agent-v2.3`) so URLs in PRs and papers remain permanently reproducible via `?_branch=snapshot/agent-v2.3`.
 
 #### Realtime UI Streaming (SSE)
@@ -458,7 +457,7 @@ The web UI uses a **3-region shell** (collapsible Left Facet/Nav Rail · Primary
 | Generated Prompt · Prompt v5 (auto-updated from 8 exemplar notes)    [Diff vs v4]  [Close x]      |
 +---------------------------------------------------+-----------------------------------------------+
 | COMPILED AI.MAP INSTRUCTION (312 tokens) [Edit]   | EXPLAIN PLAN PREVIEW (CPU dry run · $0.00)    |
-| +-----------------------------------------------+ | Model: qwen3.8-27b-fp8 on h100-sxm (1 GPU)    |
+| +-----------------------------------------------+ | Model: qwen4-35b-a3b-fp8 on h100-sxm (1 GPU)    |
 | | Identify the primary behavioral failure in    | | Target view: failed_traces (318 rows)         |
 | | this agent trace. Reply as `<slug>: <cause>`  | | Mode: Fused AI.CLASSIFY -> CASE WHEN AI.MAP   |
 | | in <= 48 tokens. Do not say "wrong answer".   | | Est. fresh tokens: 614,200 (mean 1,931/trace) |
@@ -490,7 +489,7 @@ The web UI uses a **3-region shell** (collapsible Left Facet/Nav Rail · Primary
 +--------------------------------------------+
 | [Notes]  [Live Codes*]  [Agent]            |
 +--------------------------------------------+
-| RUN #18 · Prompt v5 · qwen3.8-27b-fp8      |
+| RUN #18 · Prompt v5 · qwen4-35b-a3b-fp8      |
 | [################------] 241 / 318 (76%)   |
 | 68 traces/s · 41% KV reused · $0.003       |
 | [Pause] [Cancel] [View Prompt v5]          |
@@ -810,7 +809,7 @@ Each phase ends with a usable, tested release milestone and strict verification 
   - SSE streaming pipeline (`runs/{id}/stream` backed by Lance `codes.seq_id`).
   - Quail axial-clustering pipeline, category merge/rename/rubric editing, fused multi-`AI.IF` / hierarchical `AI.CLASSIFY` propagation over `behavior_traces`, and TPR/TNR/lift judge calibration.
   - Web UI components: **Generated-Prompt View**, **Live Codes Side Panel**, **Category / Axial-Coding Board with Merge**, and **Charts**.
-- **Gate:** Live GPU run on Modal H100 (`qwen3.8-27b-fp8`) over ≥1,000 agent traces: writing a new note updates the prompt, streams Arrow code batches into LanceDB + UI, clusters into categories, merges two categories, and propagates calibrated facet labels across the full corpus.
+- **Gate:** Live GPU run on Modal H100 (`qwen4-35b-a3b-fp8`) over ≥1,000 agent traces: writing a new note updates the prompt, streams Arrow code batches into LanceDB + UI, clusters into categories, merges two categories, and propagates calibrated facet labels across the full corpus.
 
 ### Phase 3 — SQL/AI-SQL Explorer, Agent Side Panel & Claude Code Plugin
 - **Scope:**
@@ -835,7 +834,7 @@ Each phase ends with a usable, tested release milestone and strict verification 
 | **1** | **Prefix Caching vs Quail Document-First KV** | Ship **Layer A** (compact distilled exemplars + fused `AI.CLASSIFY -> CASE WHEN AI.MAP` + pilot-first) immediately, and pursue **Layer B** (persistent document-KV across queries in `quail-server`) in Phase 4. | Adding instruction-first prefix caching to Quail is less valuable for traces because traces (2k–12k tok) dwarf instructions (~300 tok). Confirm whether persistent document-KV is already on the `fsdatalab/quail` roadmap. |
 | **2** | **Default Coding Granularity: Whole Trace vs Turn-Level** | Default to **whole-trace bounded digest** (`outcome_text` / `behavior_text`, head/mid/tail + tool-error tails) for open coding so 1 trace = 1 row in the Trace List, while also exposing SQL turn views (`agent_replies`, `user_replies`, `tool_failures`) in the SQL Explorer and optional per-turn mode. | Turn-level coding is cheaper per row and catches mid-session failures better (as noted in `quail-trace-queries`), but multiplies rows 10–20x and complicates trace-level faceting UX. |
 | **3** | **Propagation Mode: Multi-Label (`AI.IF` per category) vs Single-Label (`AI.CLASSIFY`)** | Default to **multi-label fused `AI.IF`** (one `SELECT` evaluating all active categories together via KV rewind over `behavior_traces`), because real agent traces frequently exhibit 2+ co-occurring failure modes. Offer single-label `AI.CLASSIFY` (2-stage hierarchy when >8 categories) as a toggle. | Single-label `AI.CLASSIFY` forces mutually exclusive buckets (simpler pie/bar sums) and uses `trie_decode` cleanly, whereas multi-label `AI.IF` requires explicit exclusion criteria per detector. |
-| **4** | **LLM Backend for the In-UI Agent Side Panel** | Keep **100% of batch trace coding/clustering/propagation/SQL on Quail**, and allow the **conversational Agent Side Panel** to use *either* Quail (`qwen3.8-27b` via a lightweight tool-calling loop on `quail-server`) OR an optional user-configured Claude API key when stronger multi-step tool-use planning is desired. | Strict Quail-only avoids any third-party LLM API dependency at all, but `quail-server` is optimized for batch table throughput rather than low-latency multi-turn tool-calling chat. |
+| **4** | **LLM Backend for the In-UI Agent Side Panel** | Keep **100% of batch trace coding/clustering/propagation/SQL on Quail**, and allow the **conversational Agent Side Panel** to use *either* Quail (`qwen4-35b-a3b-fp8` via a lightweight tool-calling loop on `quail-server`) OR an optional user-configured Claude API key when stronger multi-step tool-use planning is desired. | Strict Quail-only avoids any third-party LLM API dependency at all, but `quail-server` is optimized for batch table throughput rather than low-latency multi-turn tool-calling chat. |
 | **5** | **First Release Target: Local-First CLI vs Hosted Multi-Tenant SaaS** | Build **local-first CLI (`uvx quail-ea serve`) with local LanceDB + BYO Modal/GPU** as the Phase 1–3 shipping artifact, with S3/R2 + OAuth (and optional LanceDB Realtime Engine / `MemWAL` for multi-writer teams) layered on in Phase 4. | With LanceDB requiring zero external DB setup, local-first installs in one command (`uvx quail-ea`), dramatically lowering adoption friction vs hosted SaaS. |
 | **6** | **Optional Vector Search in LanceDB** | Keep v1 purely on **scalar bitmap indexes + Tantivy BM25 FTS** (zero embedding model needed); add optional embeddings column later for "find similar traces" and diverse exemplar sampling. | Adding an embedding column in Lance is trivial later via schema evolution, so deferring avoids an extra model dependency on import. |
 | **7** | **PII / Secret Scrubbing on Import** | Run a deterministic regex/entropy secret scrubber (API keys, bearer tokens, `.env` values) client-side in `/ea:import` *before* writing to remote S3/Modal GPUs, with an opt-out flag for strictly local GPU runs. | Claude Code session logs routinely contain `.env` snippets, tokens, and proprietary code; scrubbing by default avoids accidental leaks to remote GPUs. |
