@@ -1,1 +1,0 @@
-{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/AgentView.tsx","./src/components/AxialCodesView.tsx","./src/components/CompareView.tsx","./src/components/SimpleChart.tsx","./src/components/TraceReaderView.tsx","./src/components/TracesView.tsx","./src/components/TurnBlock.tsx","./src/components/TurnSparkline.tsx"],"version":"5.9.3"}
