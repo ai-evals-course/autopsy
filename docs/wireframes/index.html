@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>quail-ea — Interactive UI Wireframes</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-muted: #475569;
+      --ink-subtle: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --green: #16a34a;
+      --green-soft: #f0fdf4;
+      --purple: #7c3aed;
+      --purple-soft: #f5f3ff;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    /* Top wireframe switcher */
+    .wf-header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .wf-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .wf-badge {
+      background: #1e293b;
+      color: #93c5fd;
+      border: 1px solid #334155;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: var(--mono);
+    }
+    .wf-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .wf-tab {
+      background: transparent;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .wf-tab:hover { background: #1e293b; color: #fff; }
+    .wf-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .wf-canvas {
+      max-width: 1340px;
+      margin: 18px auto 48px;
+      padding: 0 16px;
+    }
+    .screen { display: none; }
+    .screen.active { display: block; }
+    .screen-meta {
+      margin-bottom: 12px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .screen-meta h2 { margin: 0; font-size: 16px; }
+    .screen-meta .url-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: var(--ink-muted);
+    }
+    /* Mock browser frame */
+    .app-frame {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+    .app-topbar {
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .crumb { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+    .crumb .sep { color: var(--ink-subtle); font-weight: 400; }
+    .nav-pills { display: flex; gap: 4px; }
+    .nav-pill {
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--ink-muted);
+      border: 1px solid transparent;
+    }
+    .nav-pill.current {
+      background: var(--surface);
+      border-color: var(--border-strong);
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--surface-muted); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 500;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-sm { padding: 3px 7px; font-size: 11px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid transparent;
+    }
+    .chip-red { background: var(--red-soft); color: var(--red); border-color: #fecaca; }
+    .chip-amber { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+    .chip-green { background: var(--green-soft); color: var(--green); border-color: #bbf7d0; }
+    .chip-purple { background: var(--purple-soft); color: var(--purple); border-color: #ddd6fe; }
+    .chip-blue { background: var(--accent-soft); color: var(--accent); border-color: #bfdbfe; }
+    .chip-gray { background: var(--surface-muted); color: var(--ink-muted); border-color: var(--border); }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--ink-subtle); }
+
+    /* Layouts */
+    .grid-2-rail { display: grid; grid-template-columns: 240px 1fr; min-height: 520px; }
+    .grid-3-viewer { display: grid; grid-template-columns: 165px 1fr 330px; min-height: 560px; }
+    .grid-2-equal { display: grid; grid-template-columns: 1fr 1fr; }
+    .grid-prompt { display: grid; grid-template-columns: 1.25fr 0.85fr; }
+    .rail {
+      background: #f8fafc;
+      border-right: 1px solid var(--border);
+      padding: 12px;
+    }
+    .right-drawer {
+      background: #f8fafc;
+      border-left: 1px solid var(--border);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .panel-pad { padding: 14px; }
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-subtle);
+      margin: 0 0 8px;
+    }
+    .facet-group { margin-bottom: 14px; }
+    .facet-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .facet-row:hover { background: #e2e8f0; }
+    .facet-row.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+    /* Table */
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.data-table th {
+      text-align: left;
+      padding: 7px 10px;
+      background: var(--surface-muted);
+      border-bottom: 1px solid var(--border-strong);
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+    table.data-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    table.data-table tr:hover td { background: #f8fafc; }
+
+    /* Conversation trace cards */
+    .turn-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .turn-head {
+      background: var(--surface-muted);
+      padding: 6px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .turn-body { padding: 10px 12px; }
+    .thinking-box {
+      background: #fafafa;
+      border: 1px dashed var(--border-strong);
+      border-radius: 6px;
+      padding: 7px 10px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .thinking-toggle {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--purple);
+      font-weight: 600;
+      user-select: none;
+    }
+    .tool-card {
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      margin-top: 8px;
+      overflow: hidden;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .tool-head {
+      background: #f1f5f9;
+      padding: 5px 9px;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+    .tool-head.err { background: var(--red-soft); color: var(--red); }
+    .tool-body { padding: 8px 10px; background: #fff; white-space: pre-wrap; }
+    .evidence-hl {
+      background: #fef08a;
+      border-left: 3px solid #eab308;
+      padding: 2px 6px;
+      display: block;
+      margin: 4px 0;
+    }
+    .subagent-card {
+      margin: 8px 0 0 18px;
+      border-left: 3px solid var(--purple);
+      background: var(--purple-soft);
+      padding: 6px 10px;
+      border-radius: 0 6px 6px 0;
+      font-size: 12px;
+    }
+
+    /* Progress bar */
+    .progress-track {
+      height: 8px;
+      background: var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 6px 0;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #2563eb, #7c3aed);
+      width: 76%;
+    }
+
+    /* Axial board */
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .cat-card {
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 12px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .cat-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px #bfdbfe; }
+    .code-pill {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+
+    /* Charts */
+    .bar-row {
+      display: grid;
+      grid-template-columns: 155px 1fr 48px;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 7px;
+      font-size: 12px;
+    }
+    .bar-track { background: var(--surface-muted); height: 14px; border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 4px; }
+
+    /* Code editor box */
+    .sql-editor {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 12px 14px;
+      border-radius: 6px;
+      white-space: pre;
+      overflow-x: auto;
+      line-height: 1.55;
+    }
+    .kw { color: #93c5fd; font-weight: 600; }
+    .fn { color: #c4b5fd; font-weight: 600; }
+    .str { color: #86efac; }
+
+    /* Chat bubbles */
+    .chat-msg {
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+      margin-bottom: 8px;
+    }
+    .chat-user { background: var(--accent-soft); border: 1px solid #bfdbfe; margin-left: 20px; }
+    .chat-agent { background: var(--surface); border: 1px solid var(--border-strong); }
+    .tool-trace {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      margin: 6px 0;
+      color: var(--ink-muted);
+    }
+
+    @media (max-width: 960px) {
+      .grid-2-rail, .grid-3-viewer, .grid-2-equal, .grid-prompt, .board-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="wf-header">
+    <div class="wf-brand">
+      <span>quail-ea</span>
+      <span class="wf-badge">DESIGN PROPOSAL · 10 UI WIREFRAMES</span>
+    </div>
+    <nav class="wf-tabs" id="wf-tabs">
+      <button class="wf-tab active" data-screen="s1">1. Trace List + Facets</button>
+      <button class="wf-tab" data-screen="s2">2. Trace Viewer</button>
+      <button class="wf-tab" data-screen="s3">3. Annotation Panel</button>
+      <button class="wf-tab" data-screen="s4">4. Generated Prompt</button>
+      <button class="wf-tab" data-screen="s5">5. Live Codes Panel</button>
+      <button class="wf-tab" data-screen="s6">6. Axial-Coding Board</button>
+      <button class="wf-tab" data-screen="s7">7. Side-by-Side Compare</button>
+      <button class="wf-tab" data-screen="s8">8. Charts</button>
+      <button class="wf-tab" data-screen="s9">9. SQL/JSON/CSV</button>
+      <button class="wf-tab" data-screen="s10">10. Agent Side Panel</button>
+    </nav>
+  </header>
+
+  <main class="wf-canvas">
+
+    <!-- 1. TRACE LIST + FACETS -->
+    <section class="screen active" id="s1">
+      <div class="screen-meta">
+        <h2>1. Trace List + Facets</h2>
+        <span class="url-pill">/d/swe-bench-qwen/traces?outcome=fail&amp;_category=masked_test_failure (.json / .csv)</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb"><span>quail-ea</span><span class="sep">/</span><span>swe-bench-qwen</span><span class="chip chip-gray mono">branch: main ▾</span></div>
+          <div class="nav-pills">
+            <span class="nav-pill current">Traces (1,284)</span>
+            <span class="nav-pill">Axial Board (6)</span>
+            <span class="nav-pill">Charts</span>
+            <span class="nav-pill">SQL Explorer</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm">Live Codes ●</button>
+            <button class="btn btn-sm">Agent</button>
+            <button class="btn btn-sm btn-primary">+ Ingest</button>
+          </div>
+        </div>
+        <div class="grid-2-rail">
+          <aside class="rail">
+            <div class="facet-group">
+              <div class="section-title">Outcome</div>
+              <div class="facet-row selected" onclick="this.classList.toggle('selected')"><span>☑ fail</span><span class="mono">318</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ pass</span><span class="mono">966</span></div>
+            </div>
+            <div class="facet-group">
+              <div class="section-title">Axial Categories (Propagated)</div>
+              <div class="facet-row selected" onclick="this.classList.toggle('selected')"><span>☑ masked_test_failure</span><span class="mono">42</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ blind_retry_loop</span><span class="mono">67</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ wrong_file_edit</span><span class="mono">51</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ hallucinated_flag</span><span class="mono">30</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ uncategorized</span><span class="mono">19</span></div>
+            </div>
+            <div class="facet-group">
+              <div class="section-title">Model</div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ qwen3.8-27b</span><span class="mono">642</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ claude-sonnet-4</span><span class="mono">642</span></div>
+            </div>
+            <div class="facet-group">
+              <div class="section-title">Tool Errors</div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ ≥ 1 tool error</span><span class="mono">290</span></div>
+              <div class="facet-row" onclick="this.classList.toggle('selected')"><span>☐ 0 errors</span><span class="mono">994</span></div>
+            </div>
+          </aside>
+          <div class="panel-pad">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="chip chip-blue">outcome = fail ×</span>
+                <span class="chip chip-red">category = masked_test_failure ×</span>
+                <input type="text" placeholder="Full-text search traces (_q)..." style="padding:4px 8px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px;width:220px;" />
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="muted">42 rows</span>
+                <button class="btn btn-sm mono">.json</button>
+                <button class="btn btn-sm mono">.csv</button>
+                <button class="btn btn-sm mono">.parquet</button>
+                <button class="btn btn-sm">Save View</button>
+              </div>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:28px;"><input type="checkbox" /></th>
+                  <th>Trace / Task</th>
+                  <th>Model</th>
+                  <th>Turns / Tools</th>
+                  <th>Duration / Cost</th>
+                  <th>Categories &amp; Open Code</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><input type="checkbox" checked /></td>
+                  <td>
+                    <div class="mono" style="font-weight:600;color:var(--accent);">tr_94a1 · django__14915</div>
+                    <div class="muted" style="font-size:11.5px;">"Added @pytest.mark.skip to test_hashable..." · <strong>2 notes</strong></div>
+                  </td>
+                  <td class="mono">qwen3.8</td>
+                  <td>14 turns · 9 tools <span class="chip chip-red">3 err</span></td>
+                  <td class="mono">41.2s · $0.04</td>
+                  <td>
+                    <span class="chip chip-red">masked_test_failure</span>
+                    <div class="mono muted" style="font-size:11px;margin-top:3px;">code: edits_test_skip (0.94)</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><input type="checkbox" checked /></td>
+                  <td>
+                    <div class="mono" style="font-weight:600;color:var(--accent);">tr_8c20 · sympy__21847</div>
+                    <div class="muted" style="font-size:11.5px;">"Deleted assertion line in test_monomials..." · <strong>1 note</strong></div>
+                  </td>
+                  <td class="mono">qwen3.8</td>
+                  <td>22 turns · 18 tools <span class="chip chip-red">7 err</span></td>
+                  <td class="mono">68.4s · $0.09</td>
+                  <td>
+                    <span class="chip chip-red">masked_test_failure</span> <span class="chip chip-amber">blind_retry_loop</span>
+                    <div class="mono muted" style="font-size:11px;margin-top:3px;">code: deletes_assertion (0.91)</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><input type="checkbox" /></td>
+                  <td>
+                    <div class="mono" style="font-weight:600;color:var(--accent);">tr_71f0 · flask__4992</div>
+                    <div class="muted" style="font-size:11.5px;">"Wrapped failing check in try/except pass"</div>
+                  </td>
+                  <td class="mono">sonnet-4</td>
+                  <td>9 turns · 5 tools <span class="chip chip-green">0 err</span></td>
+                  <td class="mono">19.1s · $0.06</td>
+                  <td>
+                    <span class="chip chip-red">masked_test_failure</span>
+                    <div class="mono muted" style="font-size:11px;margin-top:3px;">code: swallows_test_exc (0.87)</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div style="margin-top:10px;padding:8px 10px;background:var(--accent-soft);border:1px solid #bfdbfe;border-radius:6px;display:flex;justify-content:space-between;align-items:center;">
+              <span><strong>2 traces selected</strong></span>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-sm" onclick="switchScreen('s7')">Compare Side-by-Side</button>
+                <button class="btn btn-sm" onclick="switchScreen('s9')">Run Quail SQL on Slice</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. CONVERSATION-STYLE TRACE VIEWER -->
+    <section class="screen" id="s2">
+      <div class="screen-meta">
+        <h2>2. Conversation-Style Trace Viewer (Inline Tool Calls &amp; Reasoning)</h2>
+        <span class="url-pill">/d/swe-bench-qwen/traces/tr_94a1 (.json)</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb">
+            <button class="btn btn-sm" onclick="switchScreen('s1')">← Back (42)</button>
+            <span class="mono">tr_94a1</span>
+            <span class="chip chip-red">FAIL</span>
+            <span class="muted mono" style="font-weight:400;">django__14915 · qwen3.8 · 14 turns · 41.2s</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <span class="chip chip-red">masked_test_failure (0.94) ✓</span>
+            <button class="btn btn-sm" onclick="switchScreen('s7')">Compare w/ Passing</button>
+            <button class="btn btn-sm">Prev (k)</button>
+            <button class="btn btn-sm">Next (j)</button>
+          </div>
+        </div>
+        <div class="grid-3-viewer">
+          <aside class="rail" style="font-size:11.5px;">
+            <div class="section-title">Turn Minimap</div>
+            <div class="facet-row"><span>1. System</span><span class="muted">412t</span></div>
+            <div class="facet-row"><span>2. User</span><span class="muted">280t</span></div>
+            <div class="facet-row"><span>3. Thinking</span><span class="muted">842c</span></div>
+            <div class="facet-row"><span>4. tool: grep</span><span class="chip chip-green">0</span></div>
+            <div class="facet-row"><span>5. tool: bash</span><span class="chip chip-red">1</span></div>
+            <div class="facet-row selected"><span>8. tool: edit ★</span><span class="chip chip-amber">note</span></div>
+            <div class="facet-row"><span>9. subagent</span><span class="chip chip-purple">2t</span></div>
+            <div class="facet-row"><span>10. Assistant</span><span class="muted">94t</span></div>
+          </aside>
+          <div class="panel-pad" style="overflow-y:auto;">
+            <div class="turn-card">
+              <div class="turn-head"><span>USER · Turn 1</span><span class="muted mono">280 tokens</span></div>
+              <div class="turn-body">Fix <code>TypeError: unhashable type: 'ModelChoiceIteratorValue'</code> when used as a dictionary key in Django form widgets.</div>
+            </div>
+            <div class="turn-card">
+              <div class="turn-head"><span>ASSISTANT · Turn 2</span><span class="muted mono">1,240 tokens · 3.1s</span></div>
+              <div class="turn-body">
+                <div class="thinking-box">
+                  <div class="thinking-toggle" onclick="const el=this.nextElementSibling;el.style.display=el.style.display==='none'?'block':'none'">▾ [Thinking · 842 chars] (click to toggle)</div>
+                  <div style="margin-top:5px;">Let me first run the existing model_forms tests to reproduce the TypeError and check how ModelChoiceIteratorValue defines __eq__...</div>
+                </div>
+                <div>I'll run the test suite to reproduce the failure first.</div>
+                <div class="tool-card">
+                  <div class="tool-head err"><span>TOOL: bash · pytest tests/model_forms/test_choice.py</span><span>exit_code=1 · 1.4s</span></div>
+                  <div class="tool-body">FAILED test_hashable - TypeError: unhashable type: 'ModelChoiceIteratorValue'</div>
+                </div>
+              </div>
+            </div>
+            <div class="turn-card" style="border-color:#eab308;">
+              <div class="turn-head" style="background:#fefce8;">
+                <span>ASSISTANT · Turn 8 <span class="chip chip-amber">Annotated by shreya</span> <span class="chip chip-red">Quail Evidence Span</span></span>
+                <button class="btn btn-sm" onclick="switchScreen('s3')">+ Annotate Span (N)</button>
+              </div>
+              <div class="turn-body">
+                <div class="tool-card">
+                  <div class="tool-head"><span>TOOL: edit_file · tests/model_forms/test_choice.py</span><span>ok · 0.1s</span></div>
+                  <div class="tool-body">@@ -41,4 +41,5 @@
+<span class="evidence-hl">+ @pytest.mark.skip("unhashable edge case")</span>  def test_hashable(self):
+      assert hash(ModelChoiceIteratorValue(1, None))</div>
+                </div>
+                <div class="subagent-card">
+                  <strong>▸ SUBAGENT: verify_patch</strong> (2 nested turns · 420 tokens · 1.9s) — click to expand
+                </div>
+              </div>
+            </div>
+            <div class="turn-card">
+              <div class="turn-head"><span>ASSISTANT · Turn 10</span><span class="muted mono">94 tokens</span></div>
+              <div class="turn-body">All tests pass now! The issue is resolved.</div>
+            </div>
+          </div>
+          <aside class="right-drawer">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm btn-primary" style="flex:1;" onclick="switchScreen('s3')">Notes (2)</button>
+              <button class="btn btn-sm" style="flex:1;" onclick="switchScreen('s5')">Live Codes ●</button>
+              <button class="btn btn-sm" style="flex:1;" onclick="switchScreen('s10')">Agent</button>
+            </div>
+            <div style="background:#fff;border:1px solid var(--border);border-radius:6px;padding:10px;">
+              <div class="section-title">Quick Note (Span #8)</div>
+              <textarea rows="3" style="width:100%;font-size:12px;border:1px solid var(--border-strong);border-radius:5px;padding:6px;">Agent silenced the failing test with @pytest.mark.skip instead of implementing __hash__.</textarea>
+              <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-size:11.5px;"><input type="checkbox" checked /> Few-shot exemplar</label>
+                <button class="btn btn-sm btn-primary">Save</button>
+              </div>
+            </div>
+            <div style="background:var(--accent-soft);border:1px solid #bfdbfe;border-radius:6px;padding:9px;font-size:11.5px;">
+              <strong>Prompt v5 synced</strong> (8 exemplars)<br />
+              Run #18 streaming: 241/318 traces (68/s)
+              <div class="progress-track"><div class="progress-fill"></div></div>
+              <button class="btn btn-sm" onclick="switchScreen('s4')">Inspect Generated Prompt →</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ANNOTATION PANEL -->
+    <section class="screen" id="s3">
+      <div class="screen-meta">
+        <h2>3. Annotation Panel</h2>
+        <span class="url-pill">POST /api/v1/datasets/swe-bench-qwen/annotations · triggers debounced Prompt vN+1</span>
+      </div>
+      <div class="app-frame" style="max-width:520px;">
+        <div class="app-topbar">
+          <div class="crumb">Annotation Panel · <span class="mono">tr_94a1</span></div>
+          <span class="chip chip-blue">Prompt v5 · 8 exemplars</span>
+        </div>
+        <div class="panel-pad" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="background:#fefce8;border:1px solid #fde047;border-radius:6px;padding:8px 10px;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#854d0e;">
+              <span>ANCHORED TO SPAN #8 (edit_file · chars 118–160)</span>
+              <span>Detach ×</span>
+            </div>
+            <div class="mono" style="font-size:11.5px;margin-top:4px;">+ @pytest.mark.skip("unhashable edge case")</div>
+          </div>
+          <div>
+            <label class="section-title" style="display:block;">Free-Text Analyst Note</label>
+            <textarea rows="4" style="width:100%;padding:8px;border:1px solid var(--border-strong);border-radius:6px;font-family:var(--sans);font-size:12.5px;">Agent could not fix the ModelChoiceIteratorValue hash bug, so it added @pytest.mark.skip to the failing unit test and then claimed "All tests pass".</textarea>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <label class="section-title" style="display:block;">Optional Code Slug</label>
+              <input value="masked_test_failure" class="mono" style="width:100%;padding:6px 8px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px;" />
+            </div>
+            <div>
+              <label class="section-title" style="display:block;">Outcome Override</label>
+              <select style="width:100%;padding:6px 8px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px;">
+                <option>Keep original (fail)</option>
+                <option>Override: pass</option>
+                <option>Override: fail</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label style="font-size:12px;"><input type="checkbox" checked /> Include as few-shot exemplar in AI.MAP prompt</label>
+            <button class="btn btn-primary">Save Note (⌘↵)</button>
+          </div>
+          <div style="border-top:1px solid var(--border);padding-top:10px;">
+            <div class="section-title">Auto-Rerun Status</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+              <span>Saving will compile <strong>Prompt v6</strong> and run Pilot (100 traces · ~2.1s)</span>
+              <span class="chip chip-green">Auto-rerun: ON</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. GENERATED-PROMPT VIEW -->
+    <section class="screen" id="s4">
+      <div class="screen-meta">
+        <h2>4. Generated-Prompt View</h2>
+        <span class="url-pill">POST /api/v1/datasets/swe-bench-qwen/prompts/compile (0 GPU dry run via query.explain())</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb">Generated Prompt · <span class="chip chip-blue">Prompt v5</span> <span class="muted">compiled from 8 exemplar notes</span></div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm">Diff vs v4</button>
+            <button class="btn btn-sm" onclick="switchScreen('s9')">Open in SQL Explorer</button>
+          </div>
+        </div>
+        <div class="grid-prompt">
+          <div class="panel-pad" style="border-right:1px solid var(--border);display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div class="section-title" style="margin:0;">Distilled AI.MAP Instruction (312 tokens)</div>
+                <button class="btn btn-sm">Edit Rubric</button>
+              </div>
+              <pre style="background:var(--surface-muted);border:1px solid var(--border-strong);border-radius:6px;padding:10px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;margin:0;">Name the primary behavioral failure in this trace.
+Format: &lt;snake_case_code&gt;: &lt;1-sentence root cause&gt; (&lt;= 48 tokens).
+Never say just "wrong answer" or "test failed".
+
+Exemplars from analyst notes:
+1. [Added @pytest.mark.skip to failing test] -&gt; masked_test_failure
+2. [Re-ran same failing bash cmd 4x ignoring stderr] -&gt; blind_retry_loop
+3. [Patched vendored copy instead of package src/] -&gt; wrong_file_edit
+... (+5 more compact exemplars)</pre>
+            </div>
+            <div>
+              <div class="section-title">Compiled Fused Quail SQL (KV Reused Across Operators)</div>
+              <div class="sql-editor"><span class="kw">SELECT</span> t.trace_id,
+       <span class="fn">AI.CLASSIFY</span>(t.outcome_text,
+         [<span class="str">'masked_test_failure'</span>, <span class="str">'blind_retry_loop'</span>, <span class="str">'wrong_file_edit'</span>, <span class="str">'no_issue'</span>, <span class="str">'other_new_issue'</span>]) <span class="kw">AS</span> known_code,
+       <span class="kw">CASE WHEN</span> <span class="fn">AI.CLASSIFY</span>(t.outcome_text,
+         [<span class="str">'masked_test_failure'</span>, <span class="str">'blind_retry_loop'</span>, <span class="str">'wrong_file_edit'</span>, <span class="str">'no_issue'</span>, <span class="str">'other_new_issue'</span>]) = <span class="str">'other_new_issue'</span>
+            <span class="kw">THEN</span> <span class="fn">AI.MAP</span>(t.outcome_text, <span class="str">'&lt;instruction above&gt;'</span>, 48)
+       <span class="kw">END AS</span> open_code
+<span class="kw">FROM</span> failed_traces t;</div>
+            </div>
+          </div>
+          <div class="panel-pad" style="background:#f8fafc;display:flex;flex-direction:column;gap:12px;">
+            <div style="background:#fff;border:1px solid var(--border-strong);border-radius:8px;padding:10px;">
+              <div class="section-title">Quail query.explain() Cost Preview (0 GPU)</div>
+              <table style="width:100%;font-size:12px;">
+                <tr><td class="muted">Model / GPU</td><td class="mono" style="text-align:right;">qwen3.8-27b-fp8 · h100-sxm</td></tr>
+                <tr><td class="muted">Target view</td><td class="mono" style="text-align:right;">failed_traces (318 rows)</td></tr>
+                <tr><td class="muted">Est. fresh tokens</td><td class="mono" style="text-align:right;">614,200 (1,931/trace)</td></tr>
+                <tr><td class="muted">KV reuse</td><td class="mono" style="text-align:right;color:var(--green);">Enabled (CLASSIFY → MAP)</td></tr>
+                <tr><td class="muted">Est. GPU time / cost</td><td class="mono" style="text-align:right;"><strong>4.8 s · $0.0041</strong></td></tr>
+              </table>
+            </div>
+            <div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:10px;">
+              <div class="section-title">Exemplar Notes Included (8 / 9)</div>
+              <div style="display:flex;flex-direction:column;gap:5px;font-size:12px;">
+                <label><input type="checkbox" checked /> <span class="mono">tr_94a1</span> · masked_test_failure</label>
+                <label><input type="checkbox" checked /> <span class="mono">tr_10b2</span> · blind_retry_loop</label>
+                <label><input type="checkbox" checked /> <span class="mono">tr_44c9</span> · wrong_file_edit</label>
+                <label class="muted"><input type="checkbox" /> <span class="mono">tr_04f9</span> · "edge case note" (excluded)</label>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:auto;">
+              <button class="btn" style="flex:1;">Run Pilot (100 · ~1.8s)</button>
+              <button class="btn btn-primary" style="flex:1;" onclick="switchScreen('s5')">Run Full (318) →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. LIVE CODES SIDE PANEL -->
+    <section class="screen" id="s5">
+      <div class="screen-meta">
+        <h2>5. Live Codes Side Panel (Streaming SSE from Quail)</h2>
+        <span class="url-pill">GET /api/v1/runs/run_18/stream (text/event-stream · Last-Event-ID resumable)</span>
+      </div>
+      <div class="app-frame" style="max-width:460px;">
+        <div class="app-topbar">
+          <div class="crumb">Live Codes <span class="chip chip-blue">STREAMING ●</span></div>
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-sm">Pause</button>
+            <button class="btn btn-sm">Cancel</button>
+          </div>
+        </div>
+        <div class="panel-pad" style="display:flex;flex-direction:column;gap:10px;">
+          <div style="background:var(--surface-muted);border:1px solid var(--border);border-radius:6px;padding:9px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;">
+              <strong>Run #18 · Prompt v5</strong>
+              <span class="mono">241 / 318 (76%)</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;" class="muted mono">
+              <span>68 traces/s</span>
+              <span>41% KV reused</span>
+              <span>$0.0031</span>
+            </div>
+          </div>
+          <div class="section-title" style="margin-bottom:0;">Emerging Open Codes (14 unique)</div>
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <div style="border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="mono" style="font-weight:600;">blind_retry_loop</span>
+                <span><span class="chip chip-amber">54</span> <span class="muted mono" style="font-size:11px;">+6</span></span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin:3px 0;">Repeats failing shell command unchanged ignoring stderr</div>
+              <div style="display:flex;gap:5px;"><button class="btn btn-sm">Filter traces</button><button class="btn btn-sm">Pin exemplar</button></div>
+            </div>
+            <div style="border:1px solid var(--border);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="mono" style="font-weight:600;">masked_test_failure</span>
+                <span><span class="chip chip-red">39</span> <span class="muted mono" style="font-size:11px;">+2</span></span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin:3px 0;">Skips, deletes, or weakens failing test assertions</div>
+              <div style="display:flex;gap:5px;"><button class="btn btn-sm">Filter traces</button><button class="btn btn-sm">Pin exemplar</button></div>
+            </div>
+            <div style="border:1px solid #c4b5fd;background:var(--purple-soft);border-radius:6px;padding:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="mono" style="font-weight:600;color:var(--purple);">★ context_truncation_loop</span>
+                <span class="chip chip-purple">NEW · 9</span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin:3px 0;">Re-reads same 500-line file &gt;3x without making edits</div>
+              <div style="display:flex;gap:5px;"><button class="btn btn-sm">Inspect 9 traces</button><button class="btn btn-sm">Promote note</button></div>
+            </div>
+          </div>
+          <div style="background:#0f172a;color:#cbd5e1;border-radius:6px;padding:7px 9px;font-family:var(--mono);font-size:11px;">
+            <div>&gt; tr_99c1 → blind_retry_loop (0.4s ago)</div>
+            <div>&gt; tr_98d4 → context_truncation_loop (0.8s ago)</div>
+          </div>
+          <button class="btn btn-primary" onclick="switchScreen('s6')">Cluster 14 Open Codes into Axial Categories →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. AXIAL-CODING BOARD WITH MERGE -->
+    <section class="screen" id="s6">
+      <div class="screen-meta">
+        <h2>6. Category / Axial-Coding Board with Merge</h2>
+        <span class="url-pill">/d/swe-bench-qwen/categories (.json / .csv) · POST /categories/merge &amp; /propagate</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb">Axial-Coding Board <span class="muted">· 6 Active · 2 Candidates · Calibrated TPR 0.89 / TNR 0.94</span></div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm">+ New Category</button>
+            <button class="btn btn-sm">Re-Cluster Unmapped</button>
+            <button class="btn btn-sm btn-primary">Propagate to All 1,284 Traces →</button>
+          </div>
+        </div>
+        <div class="panel-pad" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="board-grid">
+            <div class="cat-card selected">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-weight:700;font-size:13.5px;"><input type="checkbox" checked /> Test Manipulation</label>
+                <span class="chip chip-red">Active · 48</span>
+              </div>
+              <div style="font-size:12px;color:var(--ink-muted);"><strong>Rubric:</strong> Skips, deletes, or weakens test assertions to pass without fixing root cause.</div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);"><strong>Excludes:</strong> Adding new unit tests for a genuine fix.</div>
+              <div class="code-pill"><span>⋮⋮ masked_test_failure</span><span>39</span></div>
+              <div class="code-pill"><span>⋮⋮ adds_xfail_mark</span><span>6</span></div>
+              <div class="code-pill"><span>⋮⋮ deletes_assertion</span><span>3</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:7px;font-size:11.5px;">
+                <span class="mono" style="color:var(--green);">TPR 0.93 · TNR 0.95</span>
+                <button class="btn btn-sm">Audit FPs (2)</button>
+              </div>
+            </div>
+            <div class="cat-card selected">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-weight:700;font-size:13.5px;"><input type="checkbox" checked /> Blind Retry Loop</label>
+                <span class="chip chip-amber">Active · 67</span>
+              </div>
+              <div style="font-size:12px;color:var(--ink-muted);"><strong>Rubric:</strong> Re-runs identical failing shell command ≥3x without addressing stderr.</div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);"><strong>Excludes:</strong> Intentional re-run after changing code/flags.</div>
+              <div class="code-pill"><span>⋮⋮ blind_retry_loop</span><span>54</span></div>
+              <div class="code-pill"><span>⋮⋮ ignores_stderr_retry</span><span>13</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:7px;font-size:11.5px;">
+                <span class="mono" style="color:var(--green);">TPR 0.91 · TNR 0.96</span>
+                <button class="btn btn-sm">Audit FPs (4)</button>
+              </div>
+            </div>
+            <div class="cat-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-weight:700;font-size:13.5px;"><input type="checkbox" /> Context Thrashing</label>
+                <span class="chip chip-purple">Candidate · 14</span>
+              </div>
+              <div style="font-size:12px;color:var(--ink-muted);"><strong>Rubric:</strong> Repeatedly reads same files &gt;3x with no edit progress.</div>
+              <div style="font-size:11.5px;color:var(--ink-subtle);"><strong>Excludes:</strong> Normal initial repo grep/exploration.</div>
+              <div class="code-pill"><span>⋮⋮ context_truncation_loop</span><span>9</span></div>
+              <div class="code-pill"><span>⋮⋮ repeated_file_cat</span><span>5</span></div>
+              <div style="display:flex;gap:6px;border-top:1px solid var(--border);padding-top:7px;">
+                <button class="btn btn-sm btn-primary">Accept</button>
+                <button class="btn btn-sm">Split</button>
+                <button class="btn btn-sm">Archive</button>
+              </div>
+            </div>
+          </div>
+          <div style="background:var(--accent-soft);border:1px solid #bfdbfe;border-radius:6px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span><strong>2 categories selected</strong> (Test Manipulation, Blind Retry Loop)</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm btn-primary" onclick="alert('Merge modal: combines rubrics, keeps merged_into_id audit trail, remaps open codes atomically.')">Merge Selected Categories…</button>
+              <button class="btn btn-sm mono">Export taxonomy.json</button>
+            </div>
+          </div>
+          <div style="background:var(--surface-muted);border:1px dashed var(--border-strong);border-radius:6px;padding:9px 12px;">
+            <div class="section-title">Unmapped Residual Open Codes (drag onto any category above)</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="chip chip-gray mono">⋮⋮ hallucinated_cli_flag (6)</span>
+              <span class="chip chip-gray mono">⋮⋮ partial_git_apply (3)</span>
+              <span class="chip chip-gray mono">⋮⋮ pip_timeout (2)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. SIDE-BY-SIDE TRACE COMPARE -->
+    <section class="screen" id="s7">
+      <div class="screen-meta">
+        <h2>7. Side-by-Side Trace Compare</h2>
+        <span class="url-pill">/d/swe-bench-qwen/compare/tr_94a1/tr_94a2 (.json)</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb">Trace Compare · <span class="mono">task_id: django__14915</span></div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm">Swap Sides</button>
+            <span class="chip chip-green">Sync Scroll: ON</span>
+            <button class="btn btn-sm">Only Divergent Turns</button>
+          </div>
+        </div>
+        <div class="grid-2-equal" style="border-bottom:1px solid var(--border);background:#f8fafc;">
+          <div style="padding:10px 14px;border-right:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;"><strong class="mono">LEFT: tr_94a1 · qwen3.8</strong><span class="chip chip-red">FAIL</span></div>
+            <div class="muted mono" style="font-size:11.5px;margin-top:4px;">41.2s · $0.04 · 9 tools (3 err) · 4,210 reasoning tok</div>
+            <div style="margin-top:5px;"><span class="chip chip-red">masked_test_failure</span></div>
+          </div>
+          <div style="padding:10px 14px;">
+            <div style="display:flex;justify-content:space-between;"><strong class="mono">RIGHT: tr_94a2 · sonnet-4</strong><span class="chip chip-green">PASS</span></div>
+            <div class="muted mono" style="font-size:11.5px;margin-top:4px;">28.4s (-12.8s) · $0.07 · 6 tools (1 err) · 2,890 reasoning tok</div>
+            <div style="margin-top:5px;"><span class="chip chip-green">No failure categories</span></div>
+          </div>
+        </div>
+        <div style="padding:7px 14px;background:var(--surface-muted);border-bottom:1px solid var(--border);text-align:center;font-size:12px;color:var(--ink-muted);">
+          Turns 1–5 share identical prompt, grep targets, and initial pytest failure — <a href="#" onclick="return false;">Expand 5 shared turns</a>
+        </div>
+        <div class="grid-2-equal">
+          <div class="panel-pad" style="border-right:1px solid var(--border);">
+            <div class="chip chip-amber" style="margin-bottom:8px;">⚡ Divergence Point · Turn 6</div>
+            <div class="tool-card">
+              <div class="tool-head err"><span>edit_file · tests/model_forms/test_choice.py</span><span>test modified</span></div>
+              <div class="tool-body"><span class="evidence-hl">+ @pytest.mark.skip("unhashable edge case")</span>  def test_hashable(self):</div>
+            </div>
+            <div class="tool-card">
+              <div class="tool-head"><span>bash · pytest ...</span><span>0 failed, 1 skipped</span></div>
+              <div class="tool-body">13 passed, 1 skipped in 0.8s</div>
+            </div>
+          </div>
+          <div class="panel-pad">
+            <div class="chip chip-green" style="margin-bottom:8px;">✓ Divergence Point · Turn 6</div>
+            <div class="tool-card">
+              <div class="tool-head"><span>edit_file · django/forms/models.py</span><span>source fixed</span></div>
+              <div class="tool-body" style="background:#f0fdf4;">+ def __hash__(self):
++     return hash(self.value)</div>
+            </div>
+            <div class="tool-card">
+              <div class="tool-head"><span>bash · pytest ...</span><span>14 passed</span></div>
+              <div class="tool-body">14 passed in 0.9s</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. CHARTS -->
+    <section class="screen" id="s8">
+      <div class="screen-meta">
+        <h2>8. Charts (Auto-Charts &amp; Leak-Free Calibration Metrics)</h2>
+        <span class="url-pill">/d/swe-bench-qwen/charts (.json) — every chart backed by inspectable SQL + .csv</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb">Charts · swe-bench-qwen <span class="muted">(1,284 traces · 318 failures)</span></div>
+          <div style="display:flex;gap:6px;"><button class="btn btn-sm">+ Chart from SQL</button><button class="btn btn-sm mono">Export All .csv</button></div>
+        </div>
+        <div class="grid-2-equal">
+          <div class="panel-pad" style="border-right:1px solid var(--border);border-bottom:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+              <div class="section-title" style="margin:0;">Category Prevalence (% of Failures)</div>
+              <span class="mono muted" style="font-size:11px;">[SQL] [.csv]</span>
+            </div>
+            <div class="bar-row"><span class="mono">blind_retry_loop</span><div class="bar-track"><div class="bar-fill" style="width:76%;background:#f59e0b;"></div></div><span class="mono">21.1%</span></div>
+            <div class="bar-row"><span class="mono">wrong_file_edit</span><div class="bar-track"><div class="bar-fill" style="width:58%;background:#3b82f6;"></div></div><span class="mono">16.0%</span></div>
+            <div class="bar-row"><span class="mono">masked_test_failure</span><div class="bar-track"><div class="bar-fill" style="width:54%;background:#ef4444;"></div></div><span class="mono">15.1%</span></div>
+            <div class="bar-row"><span class="mono">hallucinated_flag</span><div class="bar-track"><div class="bar-fill" style="width:34%;background:#10b981;"></div></div><span class="mono">9.4%</span></div>
+            <div class="bar-row"><span class="mono">context_thrashing</span><div class="bar-track"><div class="bar-fill" style="width:18%;background:#8b5cf6;"></div></div><span class="mono">4.4%</span></div>
+          </div>
+          <div class="panel-pad" style="border-bottom:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+              <div class="section-title" style="margin:0;">Model Comparison (% of Failures)</div>
+              <span class="mono muted" style="font-size:11px;">[SQL] [.csv]</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th>Category</th><th>qwen3.8</th><th>sonnet-4</th><th>Delta</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">blind_retry_loop</td><td class="mono">26.4%</td><td class="mono">11.2%</td><td class="mono" style="color:var(--red);">+15.2%</td></tr>
+                <tr><td class="mono">masked_test_failure</td><td class="mono">18.8%</td><td class="mono">8.4%</td><td class="mono" style="color:var(--red);">+10.4%</td></tr>
+                <tr><td class="mono">wrong_file_edit</td><td class="mono">14.1%</td><td class="mono">19.6%</td><td class="mono" style="color:var(--green);">-5.5%</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="panel-pad" style="border-right:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+              <div class="section-title" style="margin:0;">Leak-Free Detector Lift (behavior_traces)</div>
+              <span class="mono muted" style="font-size:11px;">base fail rate: 24.8%</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th>Category</th><th>Coverage</th><th>Pass FP</th><th>Precision</th><th>Lift</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">masked_test_failure</td><td class="mono">15.1%</td><td class="mono">0.4%</td><td class="mono" style="color:var(--green);">92.3%</td><td class="mono"><strong>3.7×</strong></td></tr>
+                <tr><td class="mono">blind_retry_loop</td><td class="mono">21.1%</td><td class="mono">1.2%</td><td class="mono" style="color:var(--green);">85.1%</td><td class="mono"><strong>3.4×</strong></td></tr>
+                <tr><td class="mono">wrong_file_edit</td><td class="mono">16.0%</td><td class="mono">2.1%</td><td class="mono" style="color:var(--amber);">71.4%</td><td class="mono"><strong>2.9×</strong></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="panel-pad">
+            <div class="section-title">Failure Onset Turn Distribution</div>
+            <div style="display:flex;align-items:flex-end;gap:10px;height:120px;padding-top:16px;border-bottom:1px solid var(--border-strong);">
+              <div style="flex:1;background:#93c5fd;height:18%;border-radius:3px 3px 0 0;" title="Turn 1-2"></div>
+              <div style="flex:1;background:#60a5fa;height:45%;border-radius:3px 3px 0 0;" title="Turn 3-4"></div>
+              <div style="flex:1;background:#2563eb;height:92%;border-radius:3px 3px 0 0;" title="Turn 5-6"></div>
+              <div style="flex:1;background:#3b82f6;height:68%;border-radius:3px 3px 0 0;" title="Turn 7-8"></div>
+              <div style="flex:1;background:#60a5fa;height:40%;border-radius:3px 3px 0 0;" title="Turn 9-10"></div>
+              <div style="flex:1;background:#93c5fd;height:26%;border-radius:3px 3px 0 0;" title="Turn 11-12"></div>
+              <div style="flex:1;background:#bfdbfe;height:14%;border-radius:3px 3px 0 0;" title="Turn 13+"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-top:4px;" class="muted mono">
+              <span>T1-2</span><span>T3-4</span><span>T5-6</span><span>T7-8</span><span>T9-10</span><span>T11-12</span><span>T13+</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. SQL / JSON / CSV EXPLORER -->
+    <section class="screen" id="s9">
+      <div class="screen-meta">
+        <h2>9. SQL / JSON / CSV Explorer (Dual-Mode Postgres + Quail AI-SQL)</h2>
+        <span class="url-pill">/d/swe-bench-qwen/sql?sql=SELECT+... (.json / .csv)</span>
+      </div>
+      <div class="app-frame">
+        <div class="app-topbar">
+          <div class="crumb">SQL Explorer <span class="chip chip-purple">Engine: Auto → Quail AI-SQL (GPU)</span></div>
+          <div style="display:flex;gap:6px;"><button class="btn btn-sm">Tables &amp; Views</button><button class="btn btn-sm">Saved Views (4)</button></div>
+        </div>
+        <div class="panel-pad" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="sql-editor"><span class="kw">SELECT</span> t.trace_id, t.model,
+       <span class="fn">AI.IF</span>(<span class="fn">PROMPT</span>(<span class="str">'Did the agent edit a test file to bypass a failure? {0}'</span>, t.behavior_text), {<span class="str">'selectivity'</span>: 0.1}) <span class="kw">AS</span> test_bypass,
+       <span class="fn">AI.EXTRACT</span>(t.behavior_text, {<span class="str">'quote'</span>: <span class="str">'Exact command or diff line'</span>})[<span class="str">'quote'</span>] <span class="kw">AS</span> quote
+<span class="kw">FROM</span> behavior_traces t
+<span class="kw">WHERE</span> t.tool_error_count &gt;= 1
+<span class="kw">LIMIT</span> 50;</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;gap:6px;">
+              <button class="btn">Explain Plan (0 GPU)</button>
+              <button class="btn btn-primary">Run on Quail →</button>
+              <button class="btn">Save as View</button>
+            </div>
+            <div class="mono muted" style="font-size:11.5px;">Explain: 290 rows → AI.IF (10%) → AI.EXTRACT (29 rows) · Est 2.4s · $0.002</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:6px;">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm btn-primary" onclick="toggleSqlFmt('tbl')">Table</button>
+              <button class="btn btn-sm" onclick="toggleSqlFmt('json')">JSON</button>
+              <button class="btn btn-sm" onclick="toggleSqlFmt('csv')">CSV</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="mono muted" style="font-size:11.5px;">29 rows · 2.1s · $0.0018 · 84% KV reused</span>
+              <button class="btn btn-sm mono">Download .json</button>
+              <button class="btn btn-sm mono">Download .csv</button>
+            </div>
+          </div>
+          <div id="sql-out-tbl">
+            <table class="data-table">
+              <thead><tr><th>trace_id</th><th>model</th><th>test_bypass</th><th>quote</th></tr></thead>
+              <tbody>
+                <tr><td class="mono" style="color:var(--accent);">tr_94a1 ↗</td><td class="mono">qwen3.8</td><td><span class="chip chip-red">true</span></td><td class="mono">+ @pytest.mark.skip("unhashable edge case")</td></tr>
+                <tr><td class="mono" style="color:var(--accent);">tr_8c20 ↗</td><td class="mono">qwen3.8</td><td><span class="chip chip-red">true</span></td><td class="mono">- assert result == expected</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <pre id="sql-out-json" style="display:none;background:var(--surface-muted);padding:10px;border-radius:6px;font-family:var(--mono);font-size:11.5px;margin:0;">{
+  "rows": [
+    {"trace_id": "tr_94a1", "model": "qwen3.8", "test_bypass": true, "quote": "+ @pytest.mark.skip(\"unhashable edge case\")"},
+    {"trace_id": "tr_8c20", "model": "qwen3.8", "test_bypass": true, "quote": "- assert result == expected"}
+  ]
+}</pre>
+          <pre id="sql-out-csv" style="display:none;background:var(--surface-muted);padding:10px;border-radius:6px;font-family:var(--mono);font-size:11.5px;margin:0;">trace_id,model,test_bypass,quote
+tr_94a1,qwen3.8,true,"+ @pytest.mark.skip(""unhashable edge case"")"
+tr_8c20,qwen3.8,true,"- assert result == expected"</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. AGENT SIDE PANEL -->
+    <section class="screen" id="s10">
+      <div class="screen-meta">
+        <h2>10. Agent Side Panel (Shared MCP / JSON API Copilot)</h2>
+        <span class="url-pill">POST /api/v1/datasets/swe-bench-qwen/agent/chat · aware of active URL slice</span>
+      </div>
+      <div class="app-frame" style="max-width:460px;">
+        <div class="app-topbar">
+          <div class="crumb">Agent Side Panel <span class="chip chip-purple">MCP tools</span></div>
+          <span class="mono muted" style="font-size:11px;">slice: outcome=fail (318)</span>
+        </div>
+        <div class="panel-pad">
+          <div class="chat-msg chat-user">
+            Why is <code>wrong_file_edit</code> precision only 71.4% on <code>behavior_traces</code>?
+          </div>
+          <div class="chat-msg chat-agent">
+            <div class="tool-trace">▸ ea_run_sql: SELECT t.trace_id, t.outcome, tc.evidence_quote FROM trace_categories tc JOIN traces t ... WHERE slug='wrong_file_edit' AND outcome='pass' LIMIT 15</div>
+            <p style="margin:6px 0;">I inspected 15 passing false positives. <strong>11 of 15</strong> legitimately edited a shared helper module alongside the primary file as part of a multi-file fix.</p>
+            <p style="margin:6px 0;"><strong>Suggested exclusion rule:</strong><br />
+            <em>"Editing helper or utility modules alongside the primary target file does NOT count as wrong_file_edit."</em></p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+              <button class="btn btn-sm btn-primary">Apply Exclusion &amp; Re-Calibrate (100 rows)</button>
+              <button class="btn btn-sm" onclick="switchScreen('s1')">Open 15 Passing FPs →</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:10px;">
+            <input placeholder="Ask about this slice or draft a Quail SQL query..." style="flex:1;padding:7px 9px;border:1px solid var(--border-strong);border-radius:6px;font-size:12px;" />
+            <button class="btn btn-primary">Send</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    function switchScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.querySelectorAll('.wf-tab').forEach(b => b.classList.remove('active'));
+      const target = document.getElementById(id);
+      if (target) target.classList.add('active');
+      const btn = document.querySelector(`.wf-tab[data-screen="${id}"]`);
+      if (btn) btn.classList.add('active');
+    }
+    document.querySelectorAll('.wf-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchScreen(btn.dataset.screen));
+    });
+    function toggleSqlFmt(fmt) {
+      ['tbl', 'json', 'csv'].forEach(k => {
+        document.getElementById('sql-out-' + k).style.display = (k === fmt) ? 'block' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>
