@@ -1189,11 +1189,16 @@ Exemplars distilled from analyst notes:
       <div class="frame">
         <div class="subbar">
           <span class="mono" style="font-weight:600;color:var(--ink-em);">task: django__14915</span>
-          <span class="tag tag-crimson">Divergence at Turn 6</span>
+          <span class="tag">Structural diff: Turn 6 (CPU · 0 GPU)</span>
+          <span class="tag tag-plum">Quail AI.MAP semantic divergence</span>
           <div class="spacer"></div>
           <button class="btn btn-sm">Swap Sides</button>
           <button class="btn btn-sm btn-dark">Sync Scroll: ON</button>
-          <button class="btn btn-sm">Only Divergent Turns</button>
+          <button class="btn btn-sm btn-primary">Run Batch Semantic Diff (All task_id pairs)</button>
+        </div>
+        <div style="padding:10px 16px;background:var(--quail-plum-soft);border-bottom:1px solid var(--border);font-size:12.5px;color:var(--ink-em);">
+          <strong class="mono" style="color:var(--quail-plum);font-size:11px;text-transform:uppercase;letter-spacing:0.04em;">Quail AI.MAP Semantic Divergence:</strong>
+          At Turn 6, <code>[FAIL]</code> added <code>@pytest.mark.skip</code> to <code>test_hashable</code> instead of implementing <code>__hash__</code> on <code>ModelChoiceIteratorValue</code> as <code>[PASS]</code> did.
         </div>
         <div class="layout-split" style="border-bottom:1px solid var(--border);background:#fdfbfb;">
           <div class="pad" style="border-right:1px solid var(--border);">

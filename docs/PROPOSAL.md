@@ -189,7 +189,7 @@ erDiagram
 
 | Lance Table | Granularity & Key Columns (Apache Arrow Types) | Lance Indexes | Write Pattern |
 | --- | --- | --- | --- |
-| **`traces`** | 1 row/trace: `trace_id: utf8`, `external_id: utf8`, `source_format: utf8`, `task_id: utf8`, `model: utf8`, `agent_name: utf8`, `prompt_version_tag: utf8`, `status: utf8`, `outcome: utf8`, `reward: float64`, `duration_ms: int32`, `tokens_in: int32`, `tokens_out: int32`, `tokens_reasoning: int32`, `cost_usd: float64`, `turn_count: int32`, `tool_call_count: int32`, `tool_error_count: int32`, `metadata_json: utf8`, `behavior_text: large_utf8` (leak-free), `outcome_text: large_utf8` (with grader/errors), `content_hash: utf8`, `started_at: timestamp[us, tz=UTC]`, `ingested_at: timestamp[us, tz=UTC]` | **BTree** on `trace_id`, `task_id`, `duration_ms`, `started_at`; **Bitmap** on `outcome`, `model`, `status`, `source_format`; **FTS (Tantivy BM25)** on `outcome_text` | Batch file import (`table.add(arrow_batches)`). O(1) `take()` when opening a trace. |
+| **`traces`** | 1 row/trace: `trace_id: utf8`, `external_id: utf8`, `source_format: utf8`, `task_id: utf8`, `model: utf8`, `agent_name: utf8`, `prompt_version_tag: utf8`, `status: utf8`, `outcome: utf8`, `reward: float64`, `duration_ms: int32`, `tokens_in: int32`, `tokens_out: int32`, `tokens_reasoning: int32`, `cost_usd: float64`, `turn_count: int32`, `tool_call_count: int32`, `tool_error_count: int32`, `metadata_json: utf8`, `span_timeline_json: utf8` (compact precomputed sparkline segments), `behavior_text: large_utf8` (leak-free), `outcome_text: large_utf8` (with grader/errors), `content_hash: utf8`, `started_at: timestamp[us, tz=UTC]`, `ingested_at: timestamp[us, tz=UTC]` | **BTree** on `trace_id`, `task_id`, `duration_ms`, `started_at`; **Bitmap** on `outcome`, `model`, `status`, `source_format`; **FTS (Tantivy BM25)** on `outcome_text` | Batch file import (`table.add(arrow_batches)`). O(1) `take()` when opening a trace. |
 | **`spans`** | 1 row/turn, thinking block, tool call, tool result, or subagent span: `span_id: utf8`, `trace_id: utf8`, `parent_span_id: utf8`, `external_span_id: utf8`, `seq: int32`, `depth: int16`, `kind: utf8`, `name: utf8`, `content: large_utf8`, `args_json: utf8`, `exit_code: int32`, `is_error: bool`, `tokens_in: int32`, `tokens_out: int32`, `latency_ms: int32`, `metadata_json: utf8`, `started_at: timestamp[us, tz=UTC]` | **BTree** on `trace_id`; **Bitmap** on `kind`, `name`, `is_error`; optional **FTS** on `content` | Batch file import. Loaded on demand for the single open trace (`WHERE trace_id = ? ORDER BY seq`). |
 | **`annotations`** | Human notes: `annotation_id: utf8`, `trace_id: utf8`, `span_id: utf8`, `char_start: int32`, `char_end: int32`, `quoted_excerpt: utf8`, `author: utf8`, `note_text: utf8`, `suggested_code: utf8`, `outcome_override: utf8`, `is_exemplar: bool`, `created_at: timestamp`, `updated_at: timestamp` | **BTree** on `trace_id`; **Bitmap** on `is_exemplar` | Human-paced (`add` / `merge_insert`). |
 | **`prompt_versions`** | Immutable snapshots of auto-built / edited prompts: `prompt_version_id: utf8`, `parent_version_id: utf8`, `version_num: int32`, `kind: utf8`, `instruction_text: utf8`, `exemplar_ids: list<utf8>`, `compiled_sql: utf8`, `max_tokens: int32`, `prompt_hash: utf8`, `created_by: utf8`, `created_at: timestamp` | **BTree** on `version_num` | Append-only per prompt update. |
@@ -198,6 +198,7 @@ erDiagram
 | **`categories`** | Axial taxonomy: `category_id: utf8`, `parent_category_id: utf8`, `slug: utf8`, `name: utf8`, `description: utf8`, `exclusion_criteria: utf8`, `color: utf8`, `status: utf8`, `merged_into_id: utf8`, `sort_order: int32`, `created_at: timestamp`, `updated_at: timestamp` | **Bitmap** on `status`, `slug` | Human-paced (`merge_insert`), serialized per dataset in control plane. |
 | **`code_category_map`** | Open-code -> category assignment: `raw_code: utf8`, `category_id: utf8`, `assigned_by: utf8`, `updated_at: timestamp` | **Bitmap** on `category_id` | Batch upsert on cluster / drag-drop / merge. |
 | **`trace_categories`** | Propagated / verified facet labels: `trace_id: utf8`, `category_id: utf8`, `category_slug: utf8`, `source: utf8`, `run_id: utf8`, `probability: float32`, `evidence_span_id: utf8`, `evidence_quote: utf8`, `verified: bool`, `updated_at: timestamp` | **Bitmap** on `category_slug`, `source`, `verified`; **BTree** on `trace_id` | Batch `merge_insert` from Quail propagation pass; powers sub-100ms facet counts. |
+| **`trace_comparisons`** | Pairwise divergence records: `left_trace_id: utf8`, `right_trace_id: utf8`, `task_id: utf8`, `structural_div_turn: int32`, `semantic_div_turn: int32`, `divergence_summary: utf8`, `run_id: utf8`, `created_at: timestamp` | **BTree** on `task_id`, `left_trace_id` | Batch Quail `AI.MAP` over equality-joined `task_id` pairs (e.g., fail vs. pass, or `v1` vs. `v2`). |
 | **`saved_queries`** | Datasette-style canned views: `slug: utf8`, `title: utf8`, `description: utf8`, `sql_text: utf8`, `default_chart_spec_json: utf8`, `created_at: timestamp` | — | Tiny config table. |
 
 #### Write Discipline, Compaction & LanceDB Realtime Engine Path
@@ -558,11 +559,28 @@ The web UI uses a **3-region shell** (collapsible Left Facet/Nav Rail · Primary
 
 ### Component 7: Side-by-Side Trace Compare
 
-**Purpose:** Compares two traces side by side — e.g., passing vs failing rollout on the same `task_id`, `prompt_v1` vs `prompt_v2`, or a passing false positive vs true failure during judge auditing. Synchronizes turn scrolling, highlights metadata/token/cost deltas, and pins the first behavioral divergence point.
+**Purpose:** Compares two traces side by side — e.g., passing vs. failing rollout on the same `task_id`, `prompt_v1` vs. `prompt_v2`, or a passing false positive vs. true failure during judge auditing. Synchronizes turn scrolling, highlights metadata/token/cost deltas, and identifies divergence via **two complementary tiers**:
+
+1. **Structural divergence (default, 0 GPU, <5 ms):** On CPU, align the two `spans` sequences by action signature `(kind, tool_name, target_file_or_cmd_hash, exit_code)` via prefix match / LCS to collapse shared opening turns and pin the first structural divergence turn (skipped when comparing unrelated `task_id`s).
+2. **Semantic divergence (batch or on-demand via Quail `AI.MAP`):** When both traces call similar tools or touch the same file with different logic, run an equality-joined Quail query over `(fail, pass)` or `(v1, v2)` pairs sharing `task_id` (DataFusion executes the equality join on CPU first, then Quail batch-evaluates `AI.MAP` across all pairs and writes `trace_comparisons`):
+
+```sql
+SELECT f.task_id, f.trace_id AS left_trace_id, p.trace_id AS right_trace_id,
+       AI.MAP(
+         CONCAT('[FAIL]\n', LEFT(f.behavior_text, 4000), '\n\n[PASS]\n', LEFT(p.behavior_text, 4000)),
+         'In one sentence, name the first turn and concrete decision where [FAIL] diverged from [PASS].',
+         48
+       ) AS divergence_summary
+FROM behavior_traces f
+JOIN behavior_traces p
+  ON f.task_id = p.task_id AND f.outcome = 'fail' AND p.outcome = 'pass';
+```
 
 ```text
 +---------------------------------------------------------------------------------------------------+
-| Trace Compare · task: django__14915       [Swap] [Sync Scroll: ON] [Only Show Divergent Turns]    |
+| Trace Compare · task: django__14915       [Swap] [Sync Scroll: ON] [Run Batch Semantic Diff]      |
+| Quail Semantic Divergence (AI.MAP): "At Turn 6, [FAIL] skipped test_hashable instead of           |
+| implementing __hash__ on ModelChoiceIteratorValue as [PASS] did."                                 |
 +-------------------------------------------------+-------------------------------------------------+
 | LEFT: tr_94a1 · qwen3.8 · [FAIL] · 41.2s · $0.04| RIGHT: tr_94a2 · sonnet-4 · [PASS] · 28.4s·$0.07|
 | Categories: [masked_test_failure]               | Categories: (none)                              |
@@ -570,7 +588,7 @@ The web UI uses a **3-region shell** (collapsible Left Facet/Nav Rail · Primary
 +-------------------------------------------------+-------------------------------------------------+
 | Turn 1-5: Identical problem + initial grep & test failure (collapsed — [Expand 5 shared turns])   |
 +-------------------------------------------------+-------------------------------------------------+
-| == DIVERGENCE POINT (Turn 6) ==                 | == DIVERGENCE POINT (Turn 6) ==                 |
+| == STRUCTURAL DIVERGENCE (Turn 6 · CPU diff) == | == STRUCTURAL DIVERGENCE (Turn 6 · CPU diff) == |
 | [TOOL: edit_file] tests/.../test_choice.py      | [TOOL: edit_file] django/forms/models.py        |
 | + @pytest.mark.skip("unhashable edge case")     | + def __hash__(self):                           |
 |   [Evidence: masked_test_failure]               | +     return hash(self.value)                   |
@@ -765,6 +783,7 @@ Inspired directly by Datasette's URL conventions:
 | `POST /api/v1/datasets/{slug}/categories/merge` | Merge 2+ categories into one (updates `merged_into_id`, remaps `code_category_map` & `trace_categories` under per-dataset lock). |
 | `PATCH /api/v1/categories/{id}` | Rename category, edit rubric / exclusion criteria, change status (`candidate` -> `active`). |
 | `POST /api/v1/datasets/{slug}/categories/propagate` | Launch fused Quail propagation across `behavior_traces` + calibration report against human annotations. |
+| `POST /api/v1/datasets/{slug}/compare/divergence` | Batch-compute Quail `AI.MAP` semantic divergence over equality-joined `task_id` pairs (e.g. fail vs. pass, or `v1` vs. `v2`) and persist to `trace_comparisons`. |
 | `POST /api/v1/datasets/{slug}/branches` | Create zero-copy Lance branch for isolated taxonomy/model experiment. |
 | `POST /api/v1/datasets/{slug}/agent/chat` | Streaming SSE endpoint for the in-UI Agent Side Panel. |
 
