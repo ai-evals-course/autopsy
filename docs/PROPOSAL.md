@@ -148,11 +148,14 @@ A core product requirement is that adding a new human note updates the `AI.MAP` 
 1. **Distilled Few-Shot Prompt Compiler:** Rather than pasting raw multi-turn traces as few-shot examples, the compiler renders each exemplar annotation into a compact 2–3 line item:
    `Example: [Excerpt: "Edited test_auth.py to mark xfail, then said 'All tests pass'"] -> code: "masked_test_failure" | note: "Agent silenced failing test instead of fixing bug"`
    Total instruction stays under ~350–500 tokens even with 12–15 exemplar notes, and `AI.MAP` uses a tight `max_tokens=48` cap (formatted as `<code>: <1-sentence root cause>`, cutting decode cost ~2.2x vs the 256 default).
-2. **Staged Pilot-First Execution + Debounced Cancellation:** When a new note arrives:
-   - Debounce 2.5s (batching rapid edits) and cancel any superseded background run via `run.cancel()`.
-   - Run **Stage 1 (Pilot, 100 stratified unannotated traces)** immediately (~1–3s on H100) so the analyst sees prompt impact in the Live Codes panel almost instantaneously.
-   - Automatically expand to **Stage 2 (Full corpus)** unless paused or superseded by another note.
-3. **Fused Incremental Re-Coding (`AI.CLASSIFY` + `CASE WHEN AI.MAP`):** Once ≥2 recurring codes/categories are stabilized, incremental re-runs compile into **one fused Quail query**:
+2. **Mid-Run Cancellation + Uncoded-First Continuation (Open-Coding Execution Plan):** When an analyst saves, edits, or deletes a note while an open-coding pass is in flight:
+   - **Debounce (2.5 s) & cancel (`run.cancel()`):** Immediately stop the stale Quail pass so no more GPU cycles are spent coding remaining traces with outdated notes. Keep already-streamed codes tagged with their `prompt_version` (marked as `older pass` internally, still browsable until refreshed).
+   - **Stage 1 — Continue on uncoded traces first (`WHERE trace_id NOT IN (coded)`):** Start the updated Quail pass on the remaining *uncoded* traces (prioritizing `outcome = 'fail'`). On very large datasets (>5,000 traces), cap automatic background bursts to a 250-trace stratified slice while the analyst is actively editing so every note costs pennies (~$0.003).
+   - **Stage 2 — Sweep the stale prefix at the tail (or on demand):** Once uncoded traces finish (or when the analyst pauses edits / clicks **"Re-code older traces"**), Quail sweeps the earlier `older pass` prefix with the latest notes using the fused `AI.CLASSIFY -> CASE WHEN AI.MAP` query so the whole corpus converges cleanly with zero wasted rework during rapid iteration.
+3. **Axial Coding Split — Agent Proposes, Quail Applies at Scale:**
+   - **Agent proposes candidate Axial Codes:** The Agent synthesizes across the deduplicated open-code frequency table + sample analyst notes and proposes named **Axial Codes** (definition, explicit exclusion rule, initial open-code groupings) directly into the `Axial Codes` tab.
+   - **Quail applies Axial Codes to all open codes + trace span/message windows:** Once the user edits/merges/accepts Axial Codes, Quail runs on GPU over **each trace's open code combined with its relevant evidence span + neighboring message window** (not the bare 3-word open code alone, and not a bloated raw transcript) via fused multi-`AI.IF` / `AI.CLASSIFY`, writing calibrated `trace_categories` labels across the full dataset.
+4. **Fused Incremental Re-Coding (`AI.CLASSIFY` + `CASE WHEN AI.MAP`):** Once ≥2 recurring codes are stabilized, incremental passes compile into **one fused Quail query**:
    ```sql
    SELECT t.trace_id,
           AI.CLASSIFY(t.outcome_text, ['masked_test_failure', 'blind_retry_loop', 'no_issue', 'other_new_issue']) AS known_code,
