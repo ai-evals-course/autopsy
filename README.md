@@ -54,3 +54,7 @@ Every view exposes `.json`, `.csv`, `.jsonl`, and `.parquet` siblings:
 ## Design Proposal
 
 See [`docs/PROPOSAL.md`](./docs/PROPOSAL.md).
+
+## Inspiration
+
+The web UI and API ergonomics are directly inspired by Simon Willison's [Datasette](https://datasette.io), [`datasette-agent`](https://github.com/datasette/datasette-agent), and [`datasette-charts`](https://charts.datasette.io/docs/) — in particular, stable bookmarkable URLs with `.json`/`.csv` exports, simple inline filter boxes, chart annotations with inspectable SQL, and the `1/3 Chat | 2/3 Live Panel` agent workspace — adapted here for nested, multi-turn agent traces rather than flat tables.
