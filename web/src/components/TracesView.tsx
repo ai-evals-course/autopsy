@@ -213,17 +213,26 @@ export function TracesView({
         </div>
       </div>
 
-      <table className="data">
-        <thead>
-          <tr>
-            <th style={{ width: 32 }}></th>
-            <th>Trace &amp; Turns (red = non-zero exit · purple = code anchor)</th>
-            <th>Open Code &amp; Status</th>
-            <th>Reviews</th>
-            <th>Axial Codes</th>
-            <th style={{ textAlign: "right" }}></th>
-          </tr>
-        </thead>
+      <div className="table-wrap">
+        <table className="data">
+          <colgroup>
+            <col style={{ width: 34 }} />
+            <col />
+            <col style={{ width: 175 }} />
+            <col style={{ width: 92 }} />
+            <col style={{ width: 190 }} />
+            <col style={{ width: 72 }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th></th>
+              <th>Trace &amp; Turns (red = non-zero exit · purple = code anchor)</th>
+              <th>Open Code &amp; Status</th>
+              <th>Reviews</th>
+              <th>Axial Codes</th>
+              <th style={{ textAlign: "right" }}></th>
+            </tr>
+          </thead>
         <tbody>
           {data.rows.length === 0 && (
             <tr>
@@ -336,6 +345,7 @@ export function TracesView({
           })}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

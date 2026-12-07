@@ -40,6 +40,12 @@ Group open codes into named axial codes with plain-English definitions, apply ac
 
 ![Axial codes table and interactive cross-filtered breakdown charts](assets/axial-codes.png)
 
+### Unified Dashboard and Agent
+
+Ask Claude Code to build Mosaic charts in the left column, then drag generated chart cards onto the dashboard dropzone on the right to pin and reorder them.
+
+![Unified Dashboard and Agent tab with draggable Mosaic chart cards](assets/dashboard.png)
+
 ## Run Quail on a GPU
 
 `autopsy` runs trace browsing, margin notes, DataFusion SQL, and interactive charts locally on CPU. AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) require a Quail GPU. `autopsy` detects a local CUDA GPU (H100, B200, RTX PRO 6000, or L40S) automatically and opens an in-process `quail.Session`. Pass `--quail-endpoint` on a CPU laptop to connect a remote Quail GPU server.

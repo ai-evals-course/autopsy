@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { AgentView } from "./components/AgentView";
 import { AxialCodesView } from "./components/AxialCodesView";
 import { CompareView } from "./components/CompareView";
-import { DashboardView } from "./components/DashboardView";
+import { DashboardView, type DraftChart } from "./components/DashboardView";
 import { TraceReaderView } from "./components/TraceReaderView";
 import { TracesView } from "./components/TracesView";
 import { UploadModal } from "./components/UploadModal";
 import type { OpenCodeSummary, TraceListResponse } from "./types";
 
-type Tab = "traces" | "axial-codes" | "dashboard" | "agent";
+type Tab = "traces" | "axial-codes" | "dashboard";
 
 export default function App() {
   const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
@@ -60,12 +59,7 @@ export default function App() {
     quail_model: string;
     quail_device: string;
   } | null>(null);
-  const [previewChart, setPreviewChart] = useState<{
-    title: string;
-    description?: string;
-    sql?: string;
-    mosaic_spec: Record<string, unknown>;
-  } | null>(null);
+  const [draftCharts, setDraftCharts] = useState<DraftChart[]>([]);
 
   const loadDatasets = async () => {
     const res = await api.listDatasets();
@@ -252,7 +246,7 @@ export default function App() {
     es.addEventListener("ui_focus", (ev) => {
       try {
         const focus = JSON.parse((ev as MessageEvent).data) as {
-          tab?: Tab;
+          tab?: Tab | "agent";
           trace_id?: string;
           turn?: number;
           compare?: string[];
@@ -265,7 +259,11 @@ export default function App() {
           };
         };
         if (focus.preview_chart) {
-          setPreviewChart(focus.preview_chart);
+          const ch = focus.preview_chart;
+          setDraftCharts((prev) => [
+            { id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, ...ch },
+            ...prev,
+          ]);
         }
         if (focus.compare && focus.compare.length === 2) {
           setComparePair([focus.compare[0], focus.compare[1]]);
@@ -280,7 +278,7 @@ export default function App() {
           setOpenTraceId(null);
           setComparePair(null);
         } else if (focus.tab) {
-          setTab(focus.tab);
+          setTab(focus.tab === "agent" ? "dashboard" : focus.tab);
           setOpenTraceId(null);
           setComparePair(null);
         }
@@ -345,9 +343,7 @@ export default function App() {
         ? `/d/${dataset}/axial-codes`
         : tab === "dashboard"
           ? `/d/${dataset}/dashboard`
-          : tab === "agent"
-            ? `/d/${dataset}/agent`
-            : `/d/${dataset}/traces`;
+          : `/d/${dataset}/traces`;
 
   return (
     <div className="app-shell">
@@ -442,13 +438,7 @@ export default function App() {
           className={`tab-btn ${tab === "dashboard" && !openTraceId && !comparePair ? "active" : ""}`}
           onClick={() => { setTab("dashboard"); setOpenTraceId(null); setComparePair(null); }}
         >
-          Dashboard{previewChart ? " ●" : ""}
-        </button>
-        <button
-          className={`tab-btn ${tab === "agent" && !openTraceId && !comparePair ? "active" : ""}`}
-          onClick={() => { setTab("agent"); setOpenTraceId(null); setComparePair(null); }}
-        >
-          Agent
+          Dashboard &amp; Agent{draftCharts.length > 0 ? ` (${draftCharts.length})` : ""}
         </button>
         <span className="url-pill">{activeUrl}</span>
       </nav>
@@ -597,8 +587,8 @@ export default function App() {
         </div>
       )}
 
-      <div className={liveDrawerOpen && tab !== "agent" ? "two-col-main" : ""}>
-        <div>
+      <div className={liveDrawerOpen && tab !== "dashboard" ? "two-col-main" : ""}>
+        <div style={{ minWidth: 0 }}>
           {comparePair ? (
             <CompareView
               dataset={dataset}
@@ -649,24 +639,17 @@ export default function App() {
                 setTab("traces");
               }}
             />
-          ) : tab === "dashboard" ? (
+          ) : (
             <DashboardView
               dataset={dataset}
-              previewChart={previewChart}
-              onClearPreview={() => setPreviewChart(null)}
-            />
-          ) : (
-            <AgentView
-              dataset={dataset}
               currentUrl={activeUrl}
-              previewChart={previewChart}
-              onClearPreview={() => setPreviewChart(null)}
-              onChartPinned={() => setTab("dashboard")}
+              draftCharts={draftCharts}
+              onDismissDraft={(id) => setDraftCharts((prev) => prev.filter((c) => c.id !== id))}
             />
           )}
         </div>
 
-        {liveDrawerOpen && tab !== "agent" && (
+        {liveDrawerOpen && tab !== "dashboard" && (
           <aside className="side-pane">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
               <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
