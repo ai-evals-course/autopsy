@@ -9,8 +9,8 @@
 Install Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+, then clone the repository and start the demo:
 
 ```bash
-git clone https://github.com/ai-evals-course/error-analysis-plugin-quail.git
-cd error-analysis-plugin-quail
+git clone https://github.com/ai-evals-course/autopsy.git
+cd autopsy
 ./tools/install.sh
 cd web && npm install && npm run build && cd ..
 uv run --no-sync autopsy demo
@@ -90,7 +90,7 @@ uv run --no-sync autopsy serve
 Launch Claude Code with the repository directory to load the `autopsy` MCP server (`autopsy-mcp`), slash commands (`/ea:import`, `/ea:code`, `/ea:axial`, `/ea:query`), skills (`error-analysis`, `quail-sql-traces`), and an opt-in `SessionEnd` hook (`hooks/session-capture.json`):
 
 ```bash
-claude --plugin-dir /path/to/error-analysis-plugin-quail
+claude --plugin-dir /path/to/autopsy
 ```
 
 Claude Code shares the same LanceDB store and pushes live charts or trace views into any open local web viewer tab.
