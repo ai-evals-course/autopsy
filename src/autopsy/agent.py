@@ -240,8 +240,14 @@ class ClaudeCodeAgentRunner:
             f"[autopsy context: dataset='{store.slug}'"
             + (f", currently viewing='{panel_path}'" if panel_path else "")
             + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
-            "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). When a chart helps answer the "
-            "question, call ea_create_chart so it appears live in the UI and ask if the user wants to pin it.]\n\n"
+            "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). "
+            "SQL rule: always answer with deterministic DataFusion SQL, metadata filters, spans, "
+            "JSON functions, and REGEXP_CONTAINS first (0 GPU). When AI functions are needed, "
+            "pre-filter with plain SQL/regex first, choose the cheapest AI function "
+            "(AI.IF -> AI.CLASSIFY -> AI.SCORE -> AI.EXTRACT -> AI.MAP), fuse multiple AI calls "
+            "over the same document column in one SELECT for KV reuse, and check behavior_traces "
+            "to avoid outcome leakage. When a chart helps answer the question, call ea_create_chart "
+            "so it appears live in the UI and ask if the user wants to pin it.]\n\n"
         )
         full_prompt = message if session_id else (context_prefix + message)
 
@@ -260,6 +266,9 @@ class ClaudeCodeAgentRunner:
             "--allowedTools",
             "mcp__autopsy__*",
         ]
+        plugin_root = Path(__file__).resolve().parents[2]
+        if (plugin_root / ".claude-plugin" / "plugin.json").exists():
+            cmd.extend(["--plugin-dir", str(plugin_root)])
         if session_id:
             cmd.extend(["--resume", session_id])
 
