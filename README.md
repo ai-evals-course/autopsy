@@ -25,15 +25,20 @@ uv run quail-ea import ~/.claude/projects/my-project/ --dataset claude-dev
 uv run quail-ea serve
 ```
 
-### Connect to Quail on a GPU (Modal or Remote Self-Hosted)
+### Connect to Quail on a GPU (Modal H100 or Remote Self-Hosted)
+
+No local CUDA GPU or `quail-engine` install is needed on your laptop — `quail-ea` talks directly to a remote GPU worker over Arrow Flight gRPC (`quail-server`) or authenticated HTTPS (`modal_worker/app.py`):
 
 ```bash
-# Option 1: Modal managed GPU slots (qwen4-35b-a3b-fp8 on H100)
+# Option 1: Modal H100 worker (qwen4-35b-a3b-fp8 on H100!, zero SSH tunnel)
 modal deploy modal_worker/app.py
+# Copy the printed https://<workspace>--quail-ea-gpu-quailworker-web.modal.run URL:
+QUAIL_EA_QUAIL_SERVER_TOKEN=<token> \
+  uv run quail-ea demo --quail-endpoint https://<workspace>--quail-ea-gpu-quailworker-web.modal.run
 
-# Option 2: Remote self-hosted GPU box (over Tailscale / SSH tunnel)
+# Option 2: Self-hosted GPU box (over Tailscale or ssh -L 50051:127.0.0.1:50051 gpu-box)
 # On GPU host: quail-server --model qwen4-35b-a3b-fp8 --device h100-sxm --listen 127.0.0.1:50051
-uv run quail-ea serve --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a3b-fp8
+uv run quail-ea demo --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a3b-fp8
 ```
 
 ### Install as a Claude Code Plugin

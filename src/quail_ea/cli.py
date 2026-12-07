@@ -77,6 +77,12 @@ def demo(
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8420, help="Bind port"),
     storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
+    quail_endpoint: Optional[str] = typer.Option(
+        None,
+        help="Real Quail GPU endpoint: grpc://127.0.0.1:50051 (quail-server) or https://...modal.run (Modal H100)",
+    ),
+    model: str = typer.Option("qwen4-35b-a3b-fp8", help="Quail model name"),
+    device: str = typer.Option("h100-sxm", help="Quail GPU device"),
     seed_only: bool = typer.Option(False, help="Import demo data and exit without starting server"),
 ) -> None:
     """Load real trajectories from internlm/WildClawBench-Trajectories and launch quail-ea."""
@@ -85,6 +91,10 @@ def demo(
     cfg = get_settings()
     if storage:
         cfg.storage_uri = storage
+    if quail_endpoint:
+        cfg.quail_endpoint = quail_endpoint
+    cfg.quail_model = model
+    cfg.quail_device = device
     reg = StoreRegistry(cfg.storage_uri)
     ds = reg.create_dataset(dataset)
     if offline_synthetic:

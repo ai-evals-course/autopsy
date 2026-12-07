@@ -10,7 +10,12 @@ from quail_ea.agent import propose_axial_codes_with_agent
 from quail_ea.config import Settings
 from quail_ea.demo_data import seed_demo_dataset
 from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
-from quail_ea.quail_exec import QuailExecutor
+from quail_ea.quail_exec import (
+    QuailExecutor,
+    normalize_axial_apply_row,
+    normalize_divergence_row,
+    normalize_open_code_row,
+)
 from quail_ea.store import DatasetStore
 
 
@@ -91,3 +96,63 @@ async def test_structural_and_semantic_divergence(tmp_path: Path) -> None:
     res = await loop.run_semantic_divergence(store, left_id=left_id, right_id=right_id)
     assert len(res["comparisons"]) == 1
     assert "Turn 5" in res["comparisons"][0]["divergence_summary"]
+
+
+def test_real_quail_ai_sql_result_normalization() -> None:
+    # 1. AI.MAP open-code output (`slug | turn N | root cause`)
+    row_lookup = {"tr_1": {"trace_id": "tr_1", "turn_count": 12}}
+    parsed_map = normalize_open_code_row(
+        {
+            "trace_id": "tr_1",
+            "known_code": "other_new_issue",
+            "open_code": "premature_truncation | turn 7 | Stopped parsing PDF after first page despite 4 remaining pages.",
+        },
+        row_lookup,
+    )
+    assert parsed_map["state"] == "coded"
+    assert parsed_map["raw_code"] == "premature_truncation"
+    assert parsed_map["evidence_turn"] == 7
+    assert "4 remaining pages" in parsed_map["explanation"]
+
+    # 2. AI.CLASSIFY stabilized code hit
+    parsed_cls = normalize_open_code_row(
+        {"trace_id": "tr_1", "known_code": "blind_retry_loop", "open_code": None},
+        row_lookup,
+    )
+    assert parsed_cls["state"] == "coded"
+    assert parsed_cls["raw_code"] == "blind_retry_loop"
+
+    # 3. AI.CLASSIFY no_issue
+    parsed_clean = normalize_open_code_row(
+        {"trace_id": "tr_1", "known_code": "no_issue", "open_code": None},
+        row_lookup,
+    )
+    assert parsed_clean["state"] == "no_issue"
+
+    # 4. Fused multi-AI.IF axial-apply boolean columns
+    axial_codes = [
+        {"axial_code_id": "ax_1", "slug": "masked_test_failure"},
+        {"axial_code_id": "ax_2", "slug": "blind_retry_loop"},
+    ]
+    ax_row = normalize_axial_apply_row(
+        {"trace_id": "tr_1", "ax_masked_test_failure": False, "ax_blind_retry_loop": True},
+        axial_codes,
+        {"tr_1": {"evidence_turn": 7, "evidence_quote": "exit 1"}},
+    )
+    assert len(ax_row["matches"]) == 1
+    assert ax_row["matches"][0]["axial_slug"] == "blind_retry_loop"
+    assert ax_row["matches"][0]["evidence_turn"] == 7
+
+    # 5. AI.MAP divergence over trace_pairs
+    div = normalize_divergence_row(
+        {
+            "task_id": "task_10",
+            "left_trace_id": "tr_fail",
+            "right_trace_id": "tr_pass",
+            "divergence_summary": "At turn 4, [FAIL] edited the vendored copy instead of the package module.",
+        },
+        {("tr_fail", "tr_pass"): {"left": {"task_id": "task_10"}, "structural_div_turn": 4}},
+    )
+    assert div["semantic_div_turn"] == 4
+    assert div["structural_div_turn"] == 4
+

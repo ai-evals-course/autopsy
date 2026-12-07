@@ -128,7 +128,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "storage_uri": cfg.storage_uri,
-            "quail_endpoint": cfg.quail_endpoint or "local-sim",
+            "backend": executor.backend_mode,
+            "quail_endpoint": cfg.quail_endpoint or "",
             "quail_model": cfg.quail_model,
             "quail_device": cfg.quail_device,
         }

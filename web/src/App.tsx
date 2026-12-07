@@ -35,6 +35,12 @@ export default function App() {
   const [liveStatus, setLiveStatus] = useState<string>("idle");
   const [codingBusy, setCodingBusy] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [health, setHealth] = useState<{
+    backend: "quail-flight" | "quail-modal-http" | "local-sim";
+    quail_endpoint: string;
+    quail_model: string;
+    quail_device: string;
+  } | null>(null);
   const [previewChart, setPreviewChart] = useState<{
     title: string;
     description?: string;
@@ -61,6 +67,7 @@ export default function App() {
 
   useEffect(() => {
     void loadDatasets();
+    void api.getHealth().then(setHealth).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -221,6 +228,26 @@ export default function App() {
           </button>
         )}
         <div style={{ flex: 1 }} />
+        {health && (
+          <span
+            className="pill"
+            title={
+              health.backend === "local-sim"
+                ? "Running deterministic CPU dev simulator. Pass --quail-endpoint grpc://... or https://...modal.run to run real Quail AI-SQL on GPU."
+                : `Connected to real Quail GPU (${health.backend}): ${health.quail_endpoint}`
+            }
+            style={{
+              background: health.backend === "local-sim" ? "#fef3c7" : "#dcfce7",
+              color: health.backend === "local-sim" ? "#92400e" : "#166534",
+              borderColor: health.backend === "local-sim" ? "#fde68a" : "#bbf7d0",
+              fontSize: 11,
+            }}
+          >
+            {health.backend === "local-sim"
+              ? "CPU sim (no Quail GPU)"
+              : `Quail GPU · ${health.quail_model}`}
+          </span>
+        )}
         <button className="btn btn-sm btn-primary" disabled={codingBusy} onClick={handleStartCoding}>
           {codingBusy ? "Coding…" : "Run open coding"}
         </button>

@@ -83,15 +83,17 @@ class PromptCompiler:
     ) -> dict[str, Any]:
         exemplars = [n for n in notes if n.get("is_exemplar", True)][:12]
         lines = [
-            f"Name the primary behavioral failure in this trace in <= {max_tokens} tokens.",
-            "Format: <snake_case_code>: <1-sentence root cause>. Never say just 'wrong answer'.",
+            f"Name the primary behavioral failure in this agent trace in <= {max_tokens} tokens.",
+            "Output format: <snake_case_code> | turn <N> | <1-sentence root cause>.",
+            "If the trace completed cleanly with no behavioral error, output: no_issue | turn 0 | clean run.",
         ]
         if exemplars:
             lines.append("\nExamples from analyst notes:")
             for i, n in enumerate(exemplars, 1):
                 excerpt = (n.get("quoted_excerpt") or n.get("note_text") or "").replace("\n", " ").strip()[:110]
                 code_hint = n.get("suggested_code") or "failure_mode"
-                lines.append(f"{i}. [{excerpt}] -> {code_hint}")
+                turn_hint = int(n.get("turn") or 0)
+                lines.append(f"{i}. [{excerpt}] -> {code_hint} | turn {turn_hint}")
 
         instruction = "\n".join(lines)
         escaped_instr = instruction.replace("'", "''")
@@ -128,7 +130,7 @@ class PromptCompiler:
         """Compile a single fused multi-AI.IF Quail query over open codes + evidence span windows."""
         active = [a for a in axial_codes if a.get("status") == "active"]
         if not active:
-            return "SELECT trace_id FROM behavior_traces LIMIT 0;"
+            return "SELECT trace_id FROM coding_windows LIMIT 0;"
 
         preds = []
         for a in active:
@@ -141,16 +143,15 @@ class PromptCompiler:
         return f"SELECT t.trace_id,\n{pred_sql}\nFROM coding_windows t;"
 
     def compile_semantic_divergence(self) -> str:
+        """Compile Quail AI.MAP over a registered `trace_pairs` table with pre-materialized `pair_text`."""
         return (
-            "SELECT f.task_id, f.trace_id AS left_trace_id, p.trace_id AS right_trace_id,\n"
+            "SELECT p.task_id, p.left_trace_id, p.right_trace_id,\n"
             "       AI.MAP(\n"
-            "         CONCAT('[FAIL]\\n', LEFT(f.behavior_text, 4000), '\\n\\n[PASS]\\n', LEFT(p.behavior_text, 4000)),\n"
+            "         p.pair_text,\n"
             "         'In one sentence, name the first turn and concrete decision where [FAIL] diverged from [PASS].',\n"
             "         48\n"
             "       ) AS divergence_summary\n"
-            "FROM behavior_traces f\n"
-            "JOIN behavior_traces p\n"
-            "  ON f.task_id = p.task_id AND f.outcome = 'fail' AND p.outcome = 'pass';"
+            "FROM trace_pairs p;"
         )
 
 
@@ -299,6 +300,9 @@ class ErrorAnalysisLoop:
                     task_kind="open_code",
                     context={"rows": target_rows, "notes": notes},
                 ):
+                    last_metrics = metrics
+                    if not batch_rows:
+                        continue
                     stamped = await store.append_code_batch(
                         [
                             {
@@ -315,7 +319,6 @@ class ErrorAnalysisLoop:
                         ]
                     )
                     completed += len(stamped)
-                    last_metrics = metrics
                     self.bus.publish(
                         store.slug,
                         "code_batch",
@@ -509,10 +512,25 @@ class ErrorAnalysisLoop:
         last_metrics: dict[str, Any] = {}
 
         if pairs:
+            pair_table_rows = [
+                {
+                    "task_id": p["left"].get("task_id") or "",
+                    "left_trace_id": p["left"]["trace_id"],
+                    "right_trace_id": p["right"]["trace_id"],
+                    "pair_text": (
+                        f"[FAIL {p['left']['trace_id']} ({p['left'].get('model', '')})]\n"
+                        f"{(p['left'].get('behavior_text') or '')[:4000]}\n\n"
+                        f"[PASS {p['right']['trace_id']} ({p['right'].get('model', '')})]\n"
+                        f"{(p['right'].get('behavior_text') or '')[:4000]}"
+                    ),
+                }
+                for p in pairs
+            ]
+            pair_tbl = pa.Table.from_pylist(pair_table_rows)
             async for batch_rows, metrics in self.executor.execute_stream(
                 query_id=query_id,
                 sql=sql,
-                tables={"behavior_traces": store.read_arrow("traces")},
+                tables={"trace_pairs": pair_tbl},
                 batch_rows=32,
                 task_kind="divergence",
                 context={"pairs": pairs},

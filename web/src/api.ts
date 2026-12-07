@@ -20,6 +20,16 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getHealth: () =>
+    req<{
+      status: string;
+      storage_uri: string;
+      backend: "quail-flight" | "quail-modal-http" | "local-sim";
+      quail_endpoint: string;
+      quail_model: string;
+      quail_device: string;
+    }>("/api/health"),
+
   listDatasets: () => req<{ datasets: Array<{ slug: string; trace_count: number; note_count: number; axial_code_count: number }> }>("/d.json"),
 
   seedDemo: (dataset: string) =>
