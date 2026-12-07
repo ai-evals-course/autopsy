@@ -32,6 +32,8 @@ export default function App() {
   const [liveDrawerOpen, setLiveDrawerOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [liveStatus, setLiveStatus] = useState<string>("idle");
+  const [codingBusy, setCodingBusy] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const loadDatasets = async () => {
     const res = await api.listDatasets();
@@ -56,34 +58,63 @@ export default function App() {
 
   useEffect(() => {
     void loadTraces();
-  }, [dataset, outcome, model, axialCode, openCodeState, search]);
+  }, [dataset, outcome, model, axialCode, openCodeState, search, refreshTick]);
 
   // Live SSE stream subscription
   useEffect(() => {
     const es = new EventSource(`/api/v1/datasets/${dataset}/events`);
-    es.addEventListener("run_started", () => setLiveStatus("coding…"));
-    es.addEventListener("code_batch", () => {
-      setLiveStatus("streaming codes…");
-      void loadTraces();
+    es.addEventListener("run_started", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as { total_rows?: number };
+        setLiveStatus(`coding 0 / ${d.total_rows ?? "?"} traces…`);
+      } catch {
+        setLiveStatus("coding…");
+      }
     });
-    es.addEventListener("run_completed", () => {
-      setLiveStatus("up to date");
-      void loadTraces();
+    es.addEventListener("code_batch", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as { completed_rows?: number; total_rows?: number };
+        setLiveStatus(`streaming ${d.completed_rows ?? 0} / ${d.total_rows ?? "?"} traces…`);
+      } catch {
+        setLiveStatus("streaming codes…");
+      }
+      setRefreshTick((t) => t + 1);
     });
-    es.addEventListener("axial_applied", () => void loadTraces());
+    es.addEventListener("run_completed", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as { completed_rows?: number };
+        setLiveStatus(`coded ${d.completed_rows ?? 0} traces · up to date`);
+      } catch {
+        setLiveStatus("up to date");
+      }
+      setCodingBusy(false);
+      setRefreshTick((t) => t + 1);
+    });
+    es.addEventListener("axial_applied", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("traces_imported", () => setRefreshTick((t) => t + 1));
     return () => es.close();
   }, [dataset]);
 
   const handleSeedDemo = async () => {
     await api.seedDemo(dataset);
     await loadDatasets();
-    await loadTraces();
+    setRefreshTick((t) => t + 1);
   };
 
   const handleStartCoding = async () => {
-    setLiveStatus("starting…");
-    await api.startOpenCoding(dataset, "open_code_uncoded");
+    setCodingBusy(true);
+    setLiveStatus("starting Quail open coding…");
     setLiveDrawerOpen(true);
+    try {
+      await api.startOpenCoding(dataset, "open_code_uncoded");
+      setTimeout(() => {
+        setRefreshTick((t) => t + 1);
+        setCodingBusy(false);
+      }, 600);
+    } catch (err) {
+      setLiveStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
+      setCodingBusy(false);
+    }
   };
 
   const activeUrl = comparePair
@@ -117,8 +148,8 @@ export default function App() {
           </button>
         )}
         <div style={{ flex: 1 }} />
-        <button className="btn btn-sm" onClick={handleStartCoding}>
-          Run Open Coding
+        <button className="btn btn-sm btn-primary" disabled={codingBusy} onClick={handleStartCoding}>
+          {codingBusy ? "Coding…" : "Run Open Coding"}
         </button>
         <button
           className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : ""}`}

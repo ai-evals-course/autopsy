@@ -20,6 +20,7 @@ export function TraceReaderView({
   onStartCompare: (left: string, right: string) => void;
 }) {
   const [detail, setDetail] = useState<TraceDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [allNotes, setAllNotes] = useState<AnnotationItem[]>([]);
   const [noteText, setNoteText] = useState("");
   const [focusTurn, setFocusTurn] = useState<number | null>(initialFocusTurn ?? null);
@@ -27,14 +28,19 @@ export function TraceReaderView({
   const [saving, setSaving] = useState(false);
 
   const load = async () => {
-    const [d, anns, pv] = await Promise.all([
-      api.getTrace(dataset, traceId),
-      api.listAnnotations(dataset),
-      api.promptPreview(dataset),
-    ]);
-    setDetail(d);
-    setAllNotes(anns.annotations);
-    setPromptSql(pv.compiled_sql);
+    setLoadError(null);
+    try {
+      const [d, anns, pv] = await Promise.all([
+        api.getTrace(dataset, traceId),
+        api.listAnnotations(dataset),
+        api.promptPreview(dataset),
+      ]);
+      setDetail(d);
+      setAllNotes(anns.annotations);
+      setPromptSql(pv.compiled_sql);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   useEffect(() => {
@@ -59,6 +65,16 @@ export function TraceReaderView({
     await load();
   };
 
+  if (loadError) {
+    return (
+      <div className="callout">
+        Failed to load trace {traceId}: {loadError}{" "}
+        <button className="btn btn-sm" onClick={() => void load()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (!detail) return <p className="muted">Loading trace {traceId}…</p>;
 
   const partner = detail.compare_candidates[0];

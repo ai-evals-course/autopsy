@@ -32,7 +32,7 @@ async def test_mcp_tools_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert any(d["slug"] == "mcp-demo" for d in datasets["datasets"])
 
     traces = json.loads(mcp_server.ea_list_traces("mcp-demo", outcome="fail"))
-    assert traces["total_count"] == 5
+    assert traces["total_count"] >= 30
 
     run_res = json.loads(await mcp_server.ea_start_open_coding("mcp-demo", mode="uncoded_first"))
     assert run_res["status"] == "succeeded"

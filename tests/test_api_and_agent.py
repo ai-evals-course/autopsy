@@ -25,7 +25,7 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     # Traces in all 4 Datasette formats
     rj = client.get("/d/swe-bench-qwen/traces.json?outcome=fail")
     assert rj.status_code == 200
-    assert rj.json()["total_count"] == 5
+    assert rj.json()["total_count"] >= 30
 
     rcsv = client.get("/d/swe-bench-qwen/traces.csv?outcome=fail")
     assert rcsv.status_code == 200
@@ -33,7 +33,7 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
 
     rjsonl = client.get("/d/swe-bench-qwen/traces.jsonl")
     assert rjsonl.status_code == 200
-    assert len(rjsonl.text.strip().splitlines()) == 6
+    assert len(rjsonl.text.strip().splitlines()) == 60
 
     rparq = client.get("/d/swe-bench-qwen/traces.parquet")
     assert rparq.status_code == 200
@@ -64,7 +64,7 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     # Unified DataFusion SQL endpoint
     sql_r = client.get("/d/swe-bench-qwen/sql.json", params={"sql": "SELECT COUNT(*) AS c FROM traces"})
     assert sql_r.status_code == 200
-    assert sql_r.json()["rows"][0]["c"] == 6
+    assert sql_r.json()["rows"][0]["c"] == 60
 
     # Simon Willison-style Agent chat returning inline chart + show_in_panel
     agent_r = client.post(

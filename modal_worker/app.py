@@ -70,6 +70,7 @@ def _sync_dir(src: Path, dst: Path, *, only_valid_datasets: bool = False) -> Non
     max_containers=1,
     volumes={"/data/lancedb": lancedb_vol},
 )
+@modal.concurrent(max_inputs=100)
 @modal.asgi_app(label="quail-ea")
 def web_app():
     from fastapi import Request
@@ -80,6 +81,8 @@ def web_app():
 
     vol_root = Path("/data/lancedb")
     local_root = Path("/tmp/quail-ea-lancedb")
+    if local_root.exists():
+        shutil.rmtree(local_root, ignore_errors=True)
     local_root.mkdir(parents=True, exist_ok=True)
 
     # Restore valid persisted LanceDB datasets from Modal Volume onto local POSIX disk
@@ -97,11 +100,27 @@ def web_app():
     fastapi_app = create_app(settings)
 
     registry = fastapi_app.state.registry
-    if not registry.list_datasets():
+    existing = {d["slug"]: d["trace_count"] for d in registry.list_datasets()}
+    # Seed (or upgrade old 6-trace demo) to the full 60-trace SWE-bench demo dataset
+    if "swe-bench-qwen" not in existing or existing["swe-bench-qwen"] < 20:
+        old_demo = local_root / "swe-bench-qwen"
+        if old_demo.exists():
+            shutil.rmtree(old_demo, ignore_errors=True)
+        registry._datasets.pop("swe-bench-qwen", None)
         ds = registry.create_dataset("swe-bench-qwen")
         asyncio.run(seed_demo_dataset(ds))
         _sync_dir(local_root, vol_root)
         lancedb_vol.commit()
+
+    pending_commit: dict[str, asyncio.Task[None] | None] = {"task": None}
+
+    async def _flush_volume_soon() -> None:
+        await asyncio.sleep(1.0)
+        try:
+            await asyncio.to_thread(_sync_dir, local_root, vol_root)
+            await lancedb_vol.commit.aio()
+        except Exception:
+            pass
 
     @fastapi_app.middleware("http")
     async def persist_writes_to_volume(request: Request, call_next):
@@ -111,11 +130,10 @@ def web_app():
             and response.status_code < 400
             and not request.url.path.endswith(("/mosaic", "/agent/chat", "/sql"))
         ):
-            try:
-                _sync_dir(local_root, vol_root)
-                lancedb_vol.commit()
-            except Exception:
-                pass
+            prev = pending_commit["task"]
+            if prev and not prev.done():
+                prev.cancel()
+            pending_commit["task"] = asyncio.create_task(_flush_volume_soon())
         return response
 
     return fastapi_app

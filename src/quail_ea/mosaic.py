@@ -82,7 +82,7 @@ class MosaicDuckDBPool:
                 con.execute(sql)
                 return None
 
-            rel = con.execute(sql)
+            rel = con.sql(sql)
             arrow_tbl = (
                 rel.to_arrow_table()
                 if hasattr(rel, "to_arrow_table")

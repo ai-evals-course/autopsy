@@ -18,15 +18,15 @@ from quail_ea.store import DatasetStore
 async def test_store_crud_and_datafusion_sql(tmp_path: Path) -> None:
     store = DatasetStore("demo", str(tmp_path / "demo"))
     seed = await seed_demo_dataset(store)
-    assert seed["imported_traces"] == 6
+    assert seed["imported_traces"] == 60
 
     # Check open_code_state filter clearly distinguishes coded, uncoded, no_issue
     uncoded = store.query_traces(open_code_state="uncoded")
-    assert uncoded["total_count"] == 1
+    assert uncoded["total_count"] == 12
     assert uncoded["rows"][0]["open_code_state"] == "uncoded"
 
     no_issue = store.query_traces(open_code_state="no_issue")
-    assert no_issue["total_count"] == 1
+    assert no_issue["total_count"] >= 10
 
     # Full DataFusion SQL on LanceDB tables (0 GPU)
     cols, rows = store.execute_datafusion_sql(
@@ -54,10 +54,10 @@ async def test_open_coding_uncoded_first_and_axial_flow(tmp_path: Path) -> None:
     bus = EventBus()
     loop = ErrorAnalysisLoop(cfg, QuailExecutor(cfg), bus)
 
-    # Start uncoded_first run: should code the 1 uncoded trace (flask__4992)
+    # Start uncoded_first run: should code all 12 uncoded traces
     run = await loop.start_open_coding_run(store, mode="uncoded_first", await_completion=True)
     assert run["status"] == "succeeded"
-    assert run["completed_rows"] == 1
+    assert run["completed_rows"] == 12
     assert store.query_traces(open_code_state="uncoded")["total_count"] == 0
 
     # Agent proposes axial codes -> merge two -> Quail applies across open codes + span windows

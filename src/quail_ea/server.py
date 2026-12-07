@@ -398,13 +398,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         queue = bus.subscribe(dataset)
 
         async def _gen():
+            import time
+
+            started = time.monotonic()
             try:
                 yield {"event": "connected", "data": json.dumps({"dataset": dataset})}
-                while True:
+                while time.monotonic() - started < 50.0:
                     if await request.is_disconnected():
                         break
                     try:
-                        msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                        msg = await asyncio.wait_for(queue.get(), timeout=10.0)
                         yield {"event": msg["event"], "data": json.dumps(msg["data"], default=str)}
                     except asyncio.TimeoutError:
                         yield {"event": "ping", "data": "{}"}
