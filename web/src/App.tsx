@@ -1,0 +1,754 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import { AgentView } from "./components/AgentView";
+import { AxialCodesView } from "./components/AxialCodesView";
+import { CompareView } from "./components/CompareView";
+import { DashboardView } from "./components/DashboardView";
+import { TraceReaderView } from "./components/TraceReaderView";
+import { TracesView } from "./components/TracesView";
+import { UploadModal } from "./components/UploadModal";
+import type { OpenCodeSummary, TraceListResponse } from "./types";
+
+type Tab = "traces" | "axial-codes" | "dashboard" | "agent";
+
+export default function App() {
+  const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
+  const [dataset, setDataset] = useState<string>("wildclawbench");
+  const [tab, setTab] = useState<Tab>("traces");
+  const [openTraceId, setOpenTraceId] = useState<string | null>(null);
+  const [focusTurn, setFocusTurn] = useState<number | null>(null);
+  const [comparePair, setComparePair] = useState<[string, string] | null>(null);
+
+  // Filters
+  const [outcome, setOutcome] = useState("all");
+  const [axialCode, setAxialCode] = useState("all");
+  const [reviewStatus, setReviewStatus] = useState("all");
+  const [model, setModel] = useState("all");
+  const [search, setSearch] = useState("");
+  const [selectedRows, setSelectedRows] = useState<string[]>([]);
+
+  // Data
+  const [traceData, setTraceData] = useState<TraceListResponse | null>(null);
+  const [openCodes, setOpenCodes] = useState<OpenCodeSummary[]>([]);
+  const [liveDrawerOpen, setLiveDrawerOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<string>("idle");
+  const [codingBusy, setCodingBusy] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [activeRun, setActiveRun] = useState<{
+    run_id: string;
+    run_type: string;
+    status: "running" | "succeeded" | "cancelled" | "failed";
+    completed_rows: number;
+    total_rows: number;
+    sql_text?: string;
+    error?: string;
+    metrics?: {
+      wall_s?: number;
+      fresh_tokens?: number;
+      cached_tokens?: number;
+      usd_per_query?: number;
+      backend?: string;
+      model?: string;
+    };
+  } | null>(null);
+  const [showRunSql, setShowRunSql] = useState(false);
+  const [stoppingRun, setStoppingRun] = useState(false);
+  const [health, setHealth] = useState<{
+    backend: "quail-flight" | "quail-modal-http" | "local-sim";
+    quail_endpoint: string;
+    quail_model: string;
+    quail_device: string;
+  } | null>(null);
+  const [previewChart, setPreviewChart] = useState<{
+    title: string;
+    description?: string;
+    sql?: string;
+    mosaic_spec: Record<string, unknown>;
+  } | null>(null);
+
+  const loadDatasets = async () => {
+    const res = await api.listDatasets();
+    setDatasets(res.datasets);
+    if (res.datasets.length > 0 && !res.datasets.some((d) => d.slug === dataset)) {
+      setDataset(res.datasets[0].slug);
+    }
+  };
+
+  const loadTraces = async () => {
+    const [tr, oc] = await Promise.all([
+      api.listTraces(dataset, { outcome, model, axial_code: axialCode, review_status: reviewStatus, q: search }),
+      api.listOpenCodes(dataset),
+    ]);
+    setTraceData(tr);
+    setOpenCodes(oc.open_codes);
+  };
+
+  useEffect(() => {
+    void loadDatasets();
+    void api.getHealth().then(setHealth).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    void loadTraces();
+  }, [dataset, outcome, model, axialCode, reviewStatus, search, refreshTick]);
+
+  // Live SSE stream subscription + restore any in-flight Quail query on page load
+  useEffect(() => {
+    void api
+      .getActiveRun(dataset)
+      .then((res) => {
+        if (res.active_run) {
+          setActiveRun({
+            ...res.active_run,
+            status: "running",
+          });
+          setCodingBusy(true);
+        }
+      })
+      .catch(() => {});
+
+    const es = new EventSource(`/api/v1/datasets/${dataset}/events`);
+    es.addEventListener("run_started", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          total_rows?: number;
+          sql_text?: string;
+        };
+        setCodingBusy(true);
+        setStoppingRun(false);
+        setActiveRun({
+          run_id: d.run_id ?? "",
+          run_type: d.run_type ?? "open_code",
+          status: "running",
+          completed_rows: 0,
+          total_rows: d.total_rows ?? 0,
+          sql_text: d.sql_text,
+        });
+        setLiveStatus(`coding 0 / ${d.total_rows ?? "?"} traces…`);
+      } catch {
+        setLiveStatus("coding…");
+      }
+    });
+    const onProgress = (ev: Event) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          completed_rows?: number;
+          total_rows?: number;
+          metrics?: {
+            wall_s?: number;
+            fresh_tokens?: number;
+            cached_tokens?: number;
+            usd_per_query?: number;
+            backend?: string;
+            model?: string;
+          };
+        };
+        setCodingBusy(true);
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "running",
+          completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
+          total_rows: d.total_rows ?? prev?.total_rows ?? 0,
+          sql_text: prev?.sql_text,
+          metrics: d.metrics ?? prev?.metrics,
+        }));
+        setLiveStatus(`streaming ${d.completed_rows ?? 0} / ${d.total_rows ?? "?"} traces…`);
+      } catch {
+        setLiveStatus("streaming codes…");
+      }
+      setRefreshTick((t) => t + 1);
+    };
+    es.addEventListener("code_batch", onProgress);
+    es.addEventListener("run_progress", onProgress);
+    es.addEventListener("run_completed", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          completed_rows?: number;
+          total_rows?: number;
+          metrics?: {
+            wall_s?: number;
+            fresh_tokens?: number;
+            cached_tokens?: number;
+            usd_per_query?: number;
+            backend?: string;
+            model?: string;
+          };
+        };
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "succeeded",
+          completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
+          total_rows: d.total_rows ?? prev?.total_rows ?? d.completed_rows ?? 0,
+          sql_text: prev?.sql_text,
+          metrics: d.metrics ?? prev?.metrics,
+        }));
+        setLiveStatus(`coded ${d.completed_rows ?? 0} traces · up to date`);
+      } catch {
+        setLiveStatus("up to date");
+      }
+      setCodingBusy(false);
+      setStoppingRun(false);
+      setRefreshTick((t) => t + 1);
+    });
+    es.addEventListener("run_cancelled", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          completed_rows?: number;
+          total_rows?: number;
+        };
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "cancelled",
+          completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
+          total_rows: d.total_rows ?? prev?.total_rows ?? 0,
+          sql_text: prev?.sql_text,
+          metrics: prev?.metrics,
+        }));
+        setLiveStatus(`stopped at ${d.completed_rows ?? 0} / ${d.total_rows ?? "?"} traces`);
+      } catch {
+        setLiveStatus("stopped");
+      }
+      setCodingBusy(false);
+      setStoppingRun(false);
+      setRefreshTick((t) => t + 1);
+    });
+    es.addEventListener("run_failed", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as { error?: string; run_id?: string; run_type?: string };
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "failed",
+          completed_rows: prev?.completed_rows ?? 0,
+          total_rows: prev?.total_rows ?? 0,
+          sql_text: prev?.sql_text,
+          error: d.error ?? "Quail query failed",
+        }));
+        setLiveStatus(`failed: ${d.error ?? "unknown error"}`);
+      } catch {
+        setLiveStatus("failed");
+      }
+      setCodingBusy(false);
+      setStoppingRun(false);
+      setRefreshTick((t) => t + 1);
+    });
+    es.addEventListener("axial_applied", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("codes_reviewed", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("traces_imported", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("chart_pinned", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("chart_unpinned", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("ui_focus", (ev) => {
+      try {
+        const focus = JSON.parse((ev as MessageEvent).data) as {
+          tab?: Tab;
+          trace_id?: string;
+          turn?: number;
+          compare?: string[];
+          axial_code?: string;
+          preview_chart?: {
+            title: string;
+            description?: string;
+            sql?: string;
+            mosaic_spec: Record<string, unknown>;
+          };
+        };
+        if (focus.preview_chart) {
+          setPreviewChart(focus.preview_chart);
+        }
+        if (focus.compare && focus.compare.length === 2) {
+          setComparePair([focus.compare[0], focus.compare[1]]);
+          setOpenTraceId(null);
+        } else if (focus.trace_id) {
+          setOpenTraceId(focus.trace_id);
+          setFocusTurn(focus.turn ?? null);
+          setComparePair(null);
+        } else if (focus.axial_code) {
+          setAxialCode(focus.axial_code);
+          setTab("traces");
+          setOpenTraceId(null);
+          setComparePair(null);
+        } else if (focus.tab) {
+          setTab(focus.tab);
+          setOpenTraceId(null);
+          setComparePair(null);
+        }
+      } catch {
+        // ignore malformed focus event
+      }
+    });
+    return () => es.close();
+  }, [dataset]);
+
+  const handleLoadWildClaw = async () => {
+    setLiveStatus("downloading WildClawBench from Hugging Face…");
+    await api.importWildClaw(dataset);
+    await loadDatasets();
+    setLiveStatus("loaded WildClawBench");
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleStartCoding = async () => {
+    setCodingBusy(true);
+    setStoppingRun(false);
+    setLiveStatus("starting Quail open coding…");
+    setLiveDrawerOpen(true);
+    try {
+      await api.startOpenCoding(dataset, "open_code_uncoded");
+    } catch (err) {
+      setLiveStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
+      setCodingBusy(false);
+    }
+  };
+
+  const handleStopRun = async () => {
+    setStoppingRun(true);
+    setLiveStatus("cancelling Quail query…");
+    try {
+      await api.cancelRun(dataset);
+      setActiveRun((prev) => (prev && prev.status === "running" ? { ...prev, status: "cancelled" } : prev));
+      setCodingBusy(false);
+    } catch (err) {
+      setLiveStatus(`cancel error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setStoppingRun(false);
+    }
+  };
+
+  const handleBulkAccept = async (traceIds: string[]) => {
+    await api.reviewOpenCodes(dataset, { trace_ids: traceIds, status: "accepted" });
+    setSelectedRows([]);
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleAcceptOpenCodeGroup = async (rawCode: string) => {
+    await api.reviewOpenCodes(dataset, { raw_code: rawCode, status: "accepted" });
+    setRefreshTick((t) => t + 1);
+  };
+
+  const activeUrl = comparePair
+    ? `/d/${dataset}/compare/${comparePair[0]}/${comparePair[1]}`
+    : openTraceId
+      ? `/d/${dataset}/traces/${openTraceId}`
+      : tab === "axial-codes"
+        ? `/d/${dataset}/axial-codes`
+        : tab === "dashboard"
+          ? `/d/${dataset}/dashboard`
+          : tab === "agent"
+            ? `/d/${dataset}/agent`
+            : `/d/${dataset}/traces`;
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <span className="brand-mark">quail-ea</span>
+        <span className="soft">/</span>
+        <select
+          className="dataset-select"
+          value={dataset}
+          onChange={(e) => {
+            setDataset(e.target.value);
+            setOpenTraceId(null);
+            setComparePair(null);
+          }}
+        >
+          {datasets.length === 0 && <option value="wildclawbench">wildclawbench</option>}
+          {datasets.map((d) => (
+            <option key={d.slug} value={d.slug}>
+              {d.slug} ({d.trace_count})
+            </option>
+          ))}
+        </select>
+        <button className="btn btn-ghost btn-sm" onClick={() => setUploadOpen(true)}>
+          Upload traces
+        </button>
+        {traceData && traceData.total_dataset_traces === 0 && (
+          <button className="btn btn-sm btn-primary" onClick={() => void handleLoadWildClaw()}>
+            Load WildClawBench (60 traces)
+          </button>
+        )}
+        <div style={{ flex: 1 }} />
+        {health && (
+          <span
+            className="pill"
+            title={
+              health.backend === "local-sim"
+                ? "Running deterministic CPU dev simulator. Pass --quail-endpoint grpc://... or https://...modal.run to run real Quail AI-SQL on GPU."
+                : `Connected to real Quail GPU (${health.backend}): ${health.quail_endpoint}`
+            }
+            style={{
+              background: health.backend === "local-sim" ? "#fef3c7" : "#dcfce7",
+              color: health.backend === "local-sim" ? "#92400e" : "#166534",
+              borderColor: health.backend === "local-sim" ? "#fde68a" : "#bbf7d0",
+              fontSize: 11,
+            }}
+          >
+            {health.backend === "local-sim"
+              ? "CPU sim (no Quail GPU)"
+              : `Quail GPU · ${health.quail_model}`}
+          </span>
+        )}
+        {codingBusy ? (
+          <button
+            className="btn btn-sm"
+            disabled={stoppingRun}
+            onClick={() => void handleStopRun()}
+            style={{
+              background: "#c41230",
+              color: "#fff",
+              borderColor: "#c41230",
+            }}
+          >
+            {stoppingRun ? "Stopping…" : "Stop Quail query"}
+          </button>
+        ) : (
+          <button className="btn btn-sm btn-primary" onClick={() => void handleStartCoding()}>
+            Run open coding
+          </button>
+        )}
+        <button
+          className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : "btn-ghost"}`}
+          onClick={() => setLiveDrawerOpen(!liveDrawerOpen)}
+        >
+          Open codes ({openCodes.length})
+        </button>
+      </header>
+
+      <nav className="tab-bar">
+        <button
+          className={`tab-btn ${tab === "traces" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("traces"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Traces ({traceData?.total_dataset_traces ?? 0})
+        </button>
+        <button
+          className={`tab-btn ${tab === "axial-codes" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("axial-codes"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Axial Codes ({traceData?.filters.axial_codes.length ?? 0})
+        </button>
+        <button
+          className={`tab-btn ${tab === "dashboard" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("dashboard"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Dashboard{previewChart ? " ●" : ""}
+        </button>
+        <button
+          className={`tab-btn ${tab === "agent" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("agent"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Agent
+        </button>
+        <span className="url-pill">{activeUrl}</span>
+      </nav>
+
+      {activeRun && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "9px 14px",
+            borderRadius: 6,
+            border: "1px solid var(--border)",
+            background:
+              activeRun.status === "failed"
+                ? "#fef2f2"
+                : activeRun.status === "cancelled"
+                  ? "#fffbeb"
+                  : "var(--surface-muted)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <strong className="mono" style={{ fontSize: 12, color: "var(--ink-em)" }}>
+              {activeRun.status === "running"
+                ? `Quail ${activeRun.run_type.replaceAll("_", " ")} running`
+                : activeRun.status === "succeeded"
+                  ? `Quail ${activeRun.run_type.replaceAll("_", " ")} finished`
+                  : activeRun.status === "cancelled"
+                    ? `Quail ${activeRun.run_type.replaceAll("_", " ")} stopped`
+                    : `Quail ${activeRun.run_type.replaceAll("_", " ")} failed`}
+            </strong>
+            <span className="mono muted" style={{ fontSize: 12 }}>
+              {activeRun.completed_rows} / {activeRun.total_rows} traces (
+              {activeRun.total_rows > 0
+                ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
+                : 0}
+              %)
+            </span>
+            {activeRun.metrics?.wall_s !== undefined && (
+              <span className="mono muted" style={{ fontSize: 11.5 }}>
+                {activeRun.metrics.wall_s.toFixed(1)}s
+              </span>
+            )}
+            {activeRun.metrics?.fresh_tokens !== undefined && (
+              <span className="mono muted" style={{ fontSize: 11.5 }}>
+                {activeRun.metrics.fresh_tokens.toLocaleString()} fresh tok
+                {activeRun.metrics.cached_tokens
+                  ? ` · ${activeRun.metrics.cached_tokens.toLocaleString()} KV cached`
+                  : ""}
+              </span>
+            )}
+            {activeRun.metrics?.usd_per_query !== undefined && (
+              <span className="mono muted" style={{ fontSize: 11.5 }}>
+                ${activeRun.metrics.usd_per_query.toFixed(4)}
+              </span>
+            )}
+            {activeRun.error && (
+              <span className="mono" style={{ fontSize: 11.5, color: "#b91c1c" }}>
+                {activeRun.error}
+              </span>
+            )}
+            <div style={{ flex: 1 }} />
+            {activeRun.sql_text && (
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => setShowRunSql((s) => !s)}
+                style={{ fontSize: 11 }}
+              >
+                {showRunSql ? "Hide SQL" : "Inspect SQL"}
+              </button>
+            )}
+            {activeRun.status === "running" ? (
+              <button
+                className="btn btn-sm"
+                disabled={stoppingRun}
+                onClick={() => void handleStopRun()}
+                style={{
+                  background: "#c41230",
+                  color: "#fff",
+                  borderColor: "#c41230",
+                  fontSize: 11.5,
+                }}
+              >
+                {stoppingRun ? "Stopping…" : "Stop"}
+              </button>
+            ) : (
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setActiveRun(null);
+                  setShowRunSql(false);
+                }}
+                style={{ fontSize: 11 }}
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+          <div
+            style={{
+              marginTop: 7,
+              height: 5,
+              width: "100%",
+              background: "rgba(0,0,0,0.08)",
+              borderRadius: 99,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: "100%",
+                width: `${
+                  activeRun.total_rows > 0
+                    ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
+                    : activeRun.status === "succeeded"
+                      ? 100
+                      : 15
+                }%`,
+                background:
+                  activeRun.status === "failed"
+                    ? "#b91c1c"
+                    : activeRun.status === "cancelled"
+                      ? "#d97706"
+                      : activeRun.status === "succeeded"
+                        ? "#137a45"
+                        : "#c41230",
+                transition: "width 180ms ease",
+              }}
+            />
+          </div>
+          {showRunSql && activeRun.sql_text && (
+            <pre
+              className="mono"
+              style={{
+                marginTop: 8,
+                marginBottom: 0,
+                padding: 8,
+                fontSize: 11,
+                background: "var(--surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                overflowX: "auto",
+              }}
+            >
+              {activeRun.sql_text}
+            </pre>
+          )}
+        </div>
+      )}
+
+      <div className={liveDrawerOpen && tab !== "agent" ? "two-col-main" : ""}>
+        <div>
+          {comparePair ? (
+            <CompareView
+              dataset={dataset}
+              leftId={comparePair[0]}
+              rightId={comparePair[1]}
+              onBack={() => setComparePair(null)}
+            />
+          ) : openTraceId ? (
+            <TraceReaderView
+              dataset={dataset}
+              traceId={openTraceId}
+              initialFocusTurn={focusTurn}
+              onBack={() => { setOpenTraceId(null); void loadTraces(); }}
+              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
+              onStartCompare={(l, r) => { setComparePair([l, r]); setOpenTraceId(null); }}
+            />
+          ) : tab === "traces" ? (
+            <TracesView
+              dataset={dataset}
+              data={traceData}
+              outcome={outcome}
+              setOutcome={setOutcome}
+              axialCode={axialCode}
+              setAxialCode={setAxialCode}
+              reviewStatus={reviewStatus}
+              setReviewStatus={setReviewStatus}
+              model={model}
+              setModel={setModel}
+              search={search}
+              setSearch={setSearch}
+              selectedRows={selectedRows}
+              onToggleRow={(id, checked) =>
+                setSelectedRows((prev) =>
+                  checked ? [...prev.filter((x) => x !== id), id] : prev.filter((x) => x !== id),
+                )
+              }
+              onClearSelection={() => setSelectedRows([])}
+              onBulkAccept={(ids) => void handleBulkAccept(ids)}
+              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
+              onStartCompare={(l, r) => setComparePair([l, r])}
+            />
+          ) : tab === "axial-codes" ? (
+            <AxialCodesView
+              dataset={dataset}
+              totalTraces={traceData?.total_dataset_traces ?? 0}
+              onJumpToAxialFilter={(slug) => {
+                setAxialCode(slug);
+                setTab("traces");
+              }}
+            />
+          ) : tab === "dashboard" ? (
+            <DashboardView
+              dataset={dataset}
+              previewChart={previewChart}
+              onClearPreview={() => setPreviewChart(null)}
+            />
+          ) : (
+            <AgentView
+              dataset={dataset}
+              currentUrl={activeUrl}
+              previewChart={previewChart}
+              onClearPreview={() => setPreviewChart(null)}
+              onChartPinned={() => setTab("dashboard")}
+            />
+          )}
+        </div>
+
+        {liveDrawerOpen && tab !== "agent" && (
+          <aside className="side-pane">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
+                Live Open Codes
+              </h3>
+              <button className="btn btn-sm btn-ghost" onClick={() => setLiveDrawerOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="mono muted" style={{ fontSize: 11.5, marginBottom: 12 }}>
+              status: {liveStatus}
+            </div>
+            {openCodes.length === 0 ? (
+              <p className="muted" style={{ fontSize: 12.5 }}>
+                No open codes yet. Click "Run Open Coding" to start Quail.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {openCodes.map((oc) => (
+                  <div
+                    key={oc.raw_code}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "6px 8px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 4,
+                      background: "var(--surface)",
+                    }}
+                  >
+                    <button
+                      className="btn-ghost mono"
+                      style={{ padding: 0, border: 0, fontSize: 12, cursor: "pointer", color: "var(--ink-em)" }}
+                      onClick={() => {
+                        setOpenTraceId(oc.sample_trace_id);
+                        setFocusTurn(oc.sample_turn ?? null);
+                      }}
+                    >
+                      {oc.raw_code} ({oc.count})
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      style={{ height: 22, padding: "0 7px", fontSize: 11 }}
+                      onClick={() => void handleAcceptOpenCodeGroup(oc.raw_code)}
+                    >
+                      Accept all
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ marginTop: 14, width: "100%", justifyContent: "center" }}
+              onClick={() => {
+                setOpenTraceId(null);
+                setComparePair(null);
+                setTab("axial-codes");
+              }}
+            >
+              Go to Axial Codes &rarr;
+            </button>
+          </aside>
+        )}
+      </div>
+
+      {uploadOpen && (
+        <UploadModal
+          currentDataset={dataset}
+          onClose={() => setUploadOpen(false)}
+          onImported={(slug) => {
+            setDataset(slug);
+            setOpenTraceId(null);
+            setComparePair(null);
+            setTab("traces");
+            void loadDatasets();
+            void loadTraces();
+          }}
+        />
+      )}
+    </div>
+  );
+}

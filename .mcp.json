@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "quail-ea": {
+      "command": "uvx",
+      "args": ["--from", "quail-ea", "quail-ea-mcp"]
+    }
+  }
+}

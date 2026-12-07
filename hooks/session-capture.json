@@ -1,0 +1,16 @@
+{
+  "description": "Opt-in Claude Code SessionEnd hook that batch-imports finished session JSONL logs into a local quail-ea dataset.",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "quail-ea import \"$CLAUDE_TRANSCRIPT_PATH\" --dataset claude-sessions --format claude_code >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ]
+  }
+}

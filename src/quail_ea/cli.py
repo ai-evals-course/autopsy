@@ -1,0 +1,182 @@
+"""CLI entrypoint (`quail-ea serve`, `quail-ea import`, `quail-ea demo`, `quail-ea mcp`)."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Optional
+
+import typer
+import uvicorn
+from rich.console import Console
+from rich.table import Table
+
+from quail_ea.config import get_settings
+from quail_ea.demo_data import seed_demo_dataset
+from quail_ea.importers import import_path_into_store
+from quail_ea.server import create_app
+from quail_ea.store import StoreRegistry
+
+app = typer.Typer(name="quail-ea", help="Quail error-analysis workbench backed by LanceDB & Quail AI-SQL.")
+console = Console()
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", help="Bind host"),
+    port: int = typer.Option(8420, help="Bind port"),
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root (local path or s3://...)"),
+    quail_endpoint: Optional[str] = typer.Option(None, help="Remote/Modal quail-server gRPC endpoint"),
+    model: str = typer.Option("qwen4-35b-a3b-fp8", help="Quail model name"),
+    device: str = typer.Option("h100-sxm", help="Quail GPU device"),
+) -> None:
+    """Start the quail-ea web UI and Datasette-style API server."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    if quail_endpoint:
+        cfg.quail_endpoint = quail_endpoint
+    cfg.quail_model = model
+    cfg.quail_device = device
+
+    console.print(f"[bold red]quail-ea[/bold red] serving on http://{host}:{port}")
+    console.print(f"  LanceDB storage : {cfg.storage_uri}")
+    console.print(f"  Quail execution : {cfg.quail_endpoint or 'local-sim (set --quail-endpoint for GPU)'} ({cfg.quail_model})")
+
+    fastapi_app = create_app(cfg)
+    uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
+
+
+@app.command("import")
+def import_cmd(
+    path: Path = typer.Argument(..., help="File or directory of dumped traces (JSONL, OTLP, Claude Code, Langfuse, Braintrust)"),
+    dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
+    fmt: str = typer.Option("auto", "--format", "-f", help="Format: auto|claude_code|otlp|langfuse|braintrust|jsonl"),
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
+    no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction on import"),
+) -> None:
+    """Batch-import dumped trace files into a LanceDB dataset."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    reg = StoreRegistry(cfg.storage_uri)
+    ds = reg.create_dataset(dataset)
+    res = import_path_into_store(ds, path, fmt=fmt, scrub_secrets=not no_scrub)
+    console.print(f"Imported into [bold]{dataset}[/bold]: {res}")
+
+
+@app.command()
+def demo(
+    dataset: str = typer.Option("wildclawbench", help="Demo dataset slug"),
+    runs: str = typer.Option(
+        "openclaw-qwen3.8-27b,openclaw-claude-fable-5,openclaw-gpt-5.6-sol",
+        help="Comma-separated WildClawBench runs from internlm/WildClawBench-Trajectories (or 'all' for all 12 models)",
+    ),
+    tasks: int = typer.Option(20, help="Number of shared tasks per model run (1–60)"),
+    offline_synthetic: bool = typer.Option(False, help="Seed offline synthetic traces instead of downloading WildClawBench"),
+    host: str = typer.Option("127.0.0.1", help="Bind host"),
+    port: int = typer.Option(8420, help="Bind port"),
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
+    quail_endpoint: Optional[str] = typer.Option(
+        None,
+        help="Real Quail GPU endpoint: grpc://127.0.0.1:50051 (quail-server) or https://...modal.run (Modal H100)",
+    ),
+    model: str = typer.Option("qwen4-35b-a3b-fp8", help="Quail model name"),
+    device: str = typer.Option("h100-sxm", help="Quail GPU device"),
+    seed_only: bool = typer.Option(False, help="Import demo data and exit without starting server"),
+) -> None:
+    """Load real trajectories from internlm/WildClawBench-Trajectories and launch quail-ea."""
+    from quail_ea.wildclaw import AVAILABLE_RUNS, import_wildclawbench
+
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    if quail_endpoint:
+        cfg.quail_endpoint = quail_endpoint
+    cfg.quail_model = model
+    cfg.quail_device = device
+    reg = StoreRegistry(cfg.storage_uri)
+    ds = reg.create_dataset(dataset)
+    if offline_synthetic:
+        res = asyncio.run(seed_demo_dataset(ds))
+        console.print(f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
+    else:
+        chosen = AVAILABLE_RUNS if runs.strip().lower() == "all" else [r.strip() for r in runs.split(",") if r.strip()]
+        console.print(
+            f"Downloading real trajectories from [bold]internlm/WildClawBench-Trajectories[/bold] "
+            f"({len(chosen)} models × {tasks} tasks)…"
+        )
+        res = asyncio.run(import_wildclawbench(ds, runs=chosen, max_tasks_per_run=tasks))
+        console.print(
+            f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
+            f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
+        )
+    if not seed_only:
+        serve(host=host, port=port, storage=cfg.storage_uri, quail_endpoint=cfg.quail_endpoint, model=cfg.quail_model, device=cfg.quail_device)
+
+
+@app.command("datasets")
+def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB storage root")) -> None:
+    """List LanceDB datasets in the storage root."""
+    cfg = get_settings()
+    if storage:
+        cfg.storage_uri = storage
+    reg = StoreRegistry(cfg.storage_uri)
+    tbl = Table(title="quail-ea Datasets")
+    tbl.add_column("Dataset")
+    tbl.add_column("Traces", justify="right")
+    tbl.add_column("Notes", justify="right")
+    tbl.add_column("Axial Codes", justify="right")
+    for item in reg.list_datasets():
+        tbl.add_row(item["slug"], str(item["trace_count"]), str(item["note_count"]), str(item["axial_code_count"]))
+    console.print(tbl)
+
+
+@app.command("push")
+def push_cmd(
+    path: Path = typer.Argument(..., help="Local file or folder (~/.claude/projects/..., ~/.codex/sessions/..., ~/.cursor/..., ~/.gemini/antigravity/...)"),
+    url: str = typer.Option(..., "--url", "-u", help="Target quail-ea app URL (e.g. https://...modal.run)"),
+    dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
+    no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction"),
+) -> None:
+    """Package local agent trace files/folders and upload them to a live quail-ea web app."""
+    import io
+    import zipfile
+
+    import httpx
+
+    p = path.expanduser()
+    if not p.exists():
+        console.print(f"[red]Path not found:[/red] {p}")
+        raise typer.Exit(code=1)
+
+    endpoint = f"{url.rstrip('/')}/api/v1/datasets/{dataset}/import?scrub_secrets={str(not no_scrub).lower()}"
+    if p.is_dir():
+        buf = io.BytesIO()
+        count = 0
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(p.rglob("*")):
+                if f.is_file() and f.suffix.lower() in (".jsonl", ".json", ".txt"):
+                    zf.write(f, arcname=str(f.relative_to(p)))
+                    count += 1
+        if count == 0:
+            console.print("[yellow]No .jsonl/.json/.txt trace files found.[/yellow]")
+            raise typer.Exit(code=1)
+        resp = httpx.post(endpoint, files={"files": (f"{p.name}.zip", buf.getvalue(), "application/zip")}, timeout=120)
+    else:
+        resp = httpx.post(endpoint, files={"files": (p.name, p.read_bytes())}, timeout=120)
+
+    resp.raise_for_status()
+    console.print(f"Uploaded to [bold]{dataset}[/bold] at {url}: {resp.json()}")
+
+
+@app.command()
+def mcp() -> None:
+    """Run the quail-ea MCP server over stdio (used by the Claude Code plugin)."""
+    from quail_ea.mcp_server import main as mcp_main
+
+    mcp_main()
+
+
+if __name__ == "__main__":
+    app()
