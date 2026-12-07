@@ -16,7 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
@@ -743,6 +743,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             panel_path=body.panel_path,
             server_origin=origin,
         )
+
+    @app.post("/api/v1/datasets/{dataset}/agent/chat/stream")
+    async def agent_chat_stream(dataset: str, request: Request, body: AgentChatRequest) -> StreamingResponse:
+        ds = registry.get_dataset(dataset)
+        origin = str(request.base_url).rstrip("/")
+
+        async def _ndjson():
+            async for ev in agent.chat_stream(
+                ds,
+                message=body.message,
+                session_id=body.session_id,
+                panel_path=body.panel_path,
+                server_origin=origin,
+            ):
+                yield json.dumps(ev, default=str) + "\n"
+
+        return StreamingResponse(_ndjson(), media_type="application/x-ndjson")
 
     @app.post("/api/v1/datasets/{dataset}/mosaic")
     async def mosaic_query(dataset: str, request: Request) -> Response:

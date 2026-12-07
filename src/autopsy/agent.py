@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -317,3 +318,156 @@ class ClaudeCodeAgentRunner:
             "reply": reply_text,
             "tool_calls": [],
         }
+
+    async def chat_stream(
+        self,
+        store: DatasetStore,
+        *,
+        message: str,
+        session_id: str | None = None,
+        panel_path: str | None = None,
+        server_origin: str | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream live text deltas, tool calls, and session_id from local `claude -p --output-format stream-json`."""
+        claude_bin = shutil.which("claude")
+        if not claude_bin:
+            yield {
+                "type": "error",
+                "error": (
+                    "Local Claude Code CLI (`claude`) was not found on this host. "
+                    "Run `autopsy demo` locally alongside Claude Code."
+                ),
+            }
+            return
+
+        origin = (server_origin or f"http://{self.settings.host}:{self.settings.port}").rstrip("/")
+        mcp_bin = shutil.which("autopsy-mcp")
+        if mcp_bin:
+            mcp_cmd = {"command": mcp_bin, "args": []}
+        else:
+            mcp_cmd = {"command": "python3", "args": ["-m", "autopsy.mcp_server"]}
+
+        mcp_config = {
+            "mcpServers": {
+                "autopsy": {
+                    **mcp_cmd,
+                    "env": {
+                        "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
+                        "AUTOPSY_URL": origin,
+                    },
+                }
+            }
+        }
+
+        context_prefix = (
+            f"[autopsy context: dataset='{store.slug}'"
+            + (f", currently viewing='{panel_path}'" if panel_path else "")
+            + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
+            "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). "
+            "SQL rule: always answer with deterministic DataFusion SQL, metadata filters, spans, "
+            "JSON functions, and regex (`~*` / `~` for substring matches) first (0 GPU). When AI functions are needed, "
+            "pre-filter with plain SQL/regex first, choose the cheapest AI function "
+            "(AI.IF -> AI.CLASSIFY -> AI.SCORE -> AI.EXTRACT -> AI.MAP), fuse multiple AI calls "
+            "over the same document column in one SELECT for KV reuse, and check behavior_traces "
+            "to avoid outcome leakage. When a chart helps answer the question, call ea_create_chart "
+            "so it appears live in the UI where the user can drag it onto their dashboard.]\n\n"
+        )
+        full_prompt = message if session_id else (context_prefix + message)
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
+            json.dump(mcp_config, tf)
+            mcp_cfg_path = tf.name
+
+        cmd = [
+            claude_bin,
+            "-p",
+            full_prompt,
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+            "--mcp-config",
+            mcp_cfg_path,
+            "--allowedTools",
+            "mcp__autopsy__*",
+        ]
+        plugin_root = Path(__file__).resolve().parents[2]
+        if (plugin_root / ".claude-plugin" / "plugin.json").exists():
+            cmd.extend(["--plugin-dir", str(plugin_root)])
+        if session_id:
+            cmd.extend(["--resume", session_id])
+
+        yield {"type": "status", "status": "thinking"}
+        proc: asyncio.subprocess.Process | None = None
+        streamed_any_delta = False
+        latest_sid = session_id
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env={**os.environ, "AUTOPSY_URL": origin},
+            )
+            assert proc.stdout is not None
+            async for raw_line in proc.stdout:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+                if ev.get("session_id"):
+                    latest_sid = str(ev["session_id"])
+                    yield {"type": "session", "session_id": latest_sid}
+
+                etype = ev.get("type")
+                if etype == "stream_event":
+                    inner = ev.get("event") or {}
+                    itype = inner.get("type")
+                    if itype == "content_block_delta":
+                        delta = inner.get("delta") or {}
+                        if delta.get("type") == "text_delta" and delta.get("text"):
+                            streamed_any_delta = True
+                            yield {"type": "delta", "text": str(delta["text"])}
+                    elif itype == "content_block_start":
+                        cb = inner.get("content_block") or {}
+                        if cb.get("type") == "tool_use" and cb.get("name"):
+                            tool_name = str(cb["name"]).replace("mcp__autopsy__", "")
+                            yield {"type": "tool", "name": tool_name}
+                elif etype == "assistant":
+                    msg = ev.get("message") or {}
+                    for blk in msg.get("content") or []:
+                        if not isinstance(blk, dict):
+                            continue
+                        if blk.get("type") == "tool_use" and blk.get("name"):
+                            tool_name = str(blk["name"]).replace("mcp__autopsy__", "")
+                            yield {"type": "tool", "name": tool_name}
+                        elif blk.get("type") == "text" and blk.get("text") and not streamed_any_delta:
+                            streamed_any_delta = True
+                            yield {"type": "delta", "text": str(blk["text"])}
+                elif etype == "result":
+                    final_txt = str(ev.get("result") or "")
+                    if final_txt and not streamed_any_delta:
+                        yield {"type": "delta", "text": final_txt}
+                    yield {"type": "done", "session_id": latest_sid}
+
+            rc = await proc.wait()
+            if rc != 0:
+                err_txt = ""
+                if proc.stderr is not None:
+                    err_txt = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                yield {"type": "error", "error": err_txt or f"Claude Code exited with code {rc}"}
+            elif not streamed_any_delta:
+                yield {"type": "done", "session_id": latest_sid}
+        except asyncio.CancelledError:
+            if proc is not None and proc.returncode is None:
+                proc.terminate()
+            raise
+        finally:
+            try:
+                Path(mcp_cfg_path).unlink(missing_ok=True)
+            except Exception:
+                pass
