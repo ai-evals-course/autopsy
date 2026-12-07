@@ -174,3 +174,58 @@ def test_codex_cursor_antigravity_and_zip_importers(tmp_path: Path) -> None:
     res = import_zip_bytes_into_store(store, buf.getvalue())
     assert res["imported_traces"] == 3
     assert set(res["formats"]) == {"antigravity", "codex", "cursor"}
+
+
+def test_openclaw_wildclawbench_importer(tmp_path: Path) -> None:
+    oc_lines = [
+        {
+            "type": "session",
+            "version": 3,
+            "id": "vllm--Qwen3.8-27B_run1",
+            "timestamp": "2026-08-15T23:31:22Z",
+            "harness": "openclaw",
+            "model": "Qwen3.8 27B",
+            "task_id": "01_Productivity_Flow_task_10_pdf_digest",
+            "task_category": "Productivity Flow",
+            "score": 0.0,
+            "trace_status": "interrupted",
+            "trace_status_reason": "Trace ended before tool result",
+        },
+        {
+            "type": "message",
+            "timestamp": "2026-08-15T23:31:23Z",
+            "message": {"role": "user", "content": [{"type": "text", "text": "Extract 65 PDFs from papers.tar."}]},
+        },
+        {
+            "type": "message",
+            "timestamp": "2026-08-15T23:31:27Z",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {"type": "thinking", "thinking": "Check workspace tools first."},
+                    {"type": "toolCall", "id": "tc1", "name": "exec", "arguments": {"command": "which pdftotext"}},
+                ],
+            },
+        },
+        {
+            "type": "message",
+            "timestamp": "2026-08-15T23:31:28Z",
+            "message": {
+                "role": "toolResult",
+                "toolCallId": "tc1",
+                "toolName": "exec",
+                "isError": True,
+                "details": {"exitCode": 1, "durationMs": 45},
+                "content": [{"type": "text", "text": "pdftotext not found"}],
+            },
+        },
+    ]
+    raw = "\n".join(json.dumps(x) for x in oc_lines)
+    store = DatasetStore("oc-test", str(tmp_path / "oc-test"))
+    res = import_text_into_store(store, raw, fmt="auto")
+    assert res["format"] == "openclaw"
+    assert res["imported_traces"] == 1
+    row = store.query_traces()["rows"][0]
+    assert row["outcome"] == "fail"
+    assert row["tool_error_count"] == 1
+    assert row["task_id"] == "01_Productivity_Flow_task_10_pdf_digest"

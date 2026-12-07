@@ -25,6 +25,19 @@ export const api = {
   seedDemo: (dataset: string) =>
     req<{ dataset: string; imported_traces: number }>(`/api/v1/datasets/${dataset}/seed-demo`, { method: "POST" }),
 
+  importWildClaw: (dataset: string, runs?: string[], maxTasksPerRun = 20) =>
+    req<{ dataset: string; imported_traces: number; imported_spans: number; runs: string[] }>(
+      `/api/v1/datasets/${dataset}/import-wildclaw`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          runs: runs ?? ["openclaw-qwen3.8-27b", "openclaw-claude-fable-5", "openclaw-gpt-5.6-sol"],
+          max_tasks_per_run: maxTasksPerRun,
+        }),
+      },
+    ),
+
   importFiles: async (dataset: string, files: File[], scrubSecrets = true) => {
     const fd = new FormData();
     for (const f of files) {

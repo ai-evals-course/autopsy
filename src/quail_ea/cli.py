@@ -67,20 +67,40 @@ def import_cmd(
 
 @app.command()
 def demo(
-    dataset: str = typer.Option("swe-bench-qwen", help="Demo dataset slug"),
+    dataset: str = typer.Option("wildclawbench", help="Demo dataset slug"),
+    runs: str = typer.Option(
+        "openclaw-qwen3.8-27b,openclaw-claude-fable-5,openclaw-gpt-5.6-sol",
+        help="Comma-separated WildClawBench runs from internlm/WildClawBench-Trajectories (or 'all' for all 12 models)",
+    ),
+    tasks: int = typer.Option(20, help="Number of shared tasks per model run (1–60)"),
+    offline_synthetic: bool = typer.Option(False, help="Seed offline synthetic traces instead of downloading WildClawBench"),
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8420, help="Bind port"),
     storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
-    seed_only: bool = typer.Option(False, help="Seed demo data and exit without starting server"),
+    seed_only: bool = typer.Option(False, help="Import demo data and exit without starting server"),
 ) -> None:
-    """Seed a realistic multi-turn demo dataset and launch quail-ea."""
+    """Load real trajectories from internlm/WildClawBench-Trajectories and launch quail-ea."""
+    from quail_ea.wildclaw import AVAILABLE_RUNS, import_wildclawbench
+
     cfg = get_settings()
     if storage:
         cfg.storage_uri = storage
     reg = StoreRegistry(cfg.storage_uri)
     ds = reg.create_dataset(dataset)
-    res = asyncio.run(seed_demo_dataset(ds))
-    console.print(f"Seeded demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
+    if offline_synthetic:
+        res = asyncio.run(seed_demo_dataset(ds))
+        console.print(f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
+    else:
+        chosen = AVAILABLE_RUNS if runs.strip().lower() == "all" else [r.strip() for r in runs.split(",") if r.strip()]
+        console.print(
+            f"Downloading real trajectories from [bold]internlm/WildClawBench-Trajectories[/bold] "
+            f"({len(chosen)} models × {tasks} tasks)…"
+        )
+        res = asyncio.run(import_wildclawbench(ds, runs=chosen, max_tasks_per_run=tasks))
+        console.print(
+            f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
+            f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
+        )
     if not seed_only:
         serve(host=host, port=port, storage=cfg.storage_uri, quail_endpoint=cfg.quail_endpoint, model=cfg.quail_model, device=cfg.quail_device)
 

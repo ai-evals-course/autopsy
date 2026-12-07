@@ -13,7 +13,7 @@ type Tab = "traces" | "axial-codes" | "dashboard" | "agent";
 
 export default function App() {
   const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
-  const [dataset, setDataset] = useState<string>("swe-bench-qwen");
+  const [dataset, setDataset] = useState<string>("wildclawbench");
   const [tab, setTab] = useState<Tab>("traces");
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
   const [focusTurn, setFocusTurn] = useState<number | null>(null);
@@ -144,9 +144,11 @@ export default function App() {
     return () => es.close();
   }, [dataset]);
 
-  const handleSeedDemo = async () => {
-    await api.seedDemo(dataset);
+  const handleLoadWildClaw = async () => {
+    setLiveStatus("downloading WildClawBench from Hugging Face…");
+    await api.importWildClaw(dataset);
     await loadDatasets();
+    setLiveStatus("loaded WildClawBench");
     setRefreshTick((t) => t + 1);
   };
 
@@ -203,7 +205,7 @@ export default function App() {
             setComparePair(null);
           }}
         >
-          {datasets.length === 0 && <option value="swe-bench-qwen">swe-bench-qwen</option>}
+          {datasets.length === 0 && <option value="wildclawbench">wildclawbench</option>}
           {datasets.map((d) => (
             <option key={d.slug} value={d.slug}>
               {d.slug} ({d.trace_count})
@@ -214,8 +216,8 @@ export default function App() {
           Upload traces
         </button>
         {traceData && traceData.total_dataset_traces === 0 && (
-          <button className="btn btn-sm btn-primary" onClick={handleSeedDemo}>
-            Load demo traces
+          <button className="btn btn-sm btn-primary" onClick={() => void handleLoadWildClaw()}>
+            Load WildClawBench (60 traces)
           </button>
         )}
         <div style={{ flex: 1 }} />

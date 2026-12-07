@@ -82,10 +82,53 @@ export function UploadModal({
 
         <p className="muted" style={{ margin: "0 0 14px", fontSize: 13 }}>
           Auto-detects <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>Cursor</strong>,{" "}
-          <strong>Antigravity</strong>, <strong>OTLP JSON</strong>, <strong>Langfuse</strong>,{" "}
-          <strong>Braintrust</strong>, and generic JSONL. Accepts multiple files, whole folders, or{" "}
-          <code>.zip</code> archives.
+          <strong>Antigravity</strong>, <strong>OpenClaw / WildClawBench</strong>, <strong>OTLP JSON</strong>,{" "}
+          <strong>Langfuse</strong>, <strong>Braintrust</strong>, and generic JSONL. Accepts multiple files,
+          whole folders, or <code>.zip</code> archives.
         </p>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "9px 12px",
+            marginBottom: 14,
+            border: "1px solid var(--border)",
+            borderRadius: 6,
+            background: "var(--subtle)",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ fontSize: 12.5 }}>
+            <strong>Public benchmark:</strong>{" "}
+            <span className="muted">internlm/WildClawBench-Trajectories (3 models × 20 tasks)</span>
+          </div>
+          <button
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={async () => {
+              const slug = targetDataset.trim().replace(/[^a-zA-Z0-9_-]/g, "-") || "wildclawbench";
+              setBusy(true);
+              setError(null);
+              setResult(null);
+              try {
+                const res = await api.importWildClaw(slug);
+                setResult(
+                  `Imported ${res.imported_traces} WildClawBench trajectories (${res.imported_spans} spans) across ${res.runs.length} models.`,
+                );
+                onImported(slug);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Downloading…" : "Load WildClawBench"}
+          </button>
+        </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
           <label className="mono muted" style={{ fontSize: 12 }}>

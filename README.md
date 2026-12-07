@@ -9,8 +9,10 @@ Error-analysis workbench and Claude Code plugin powered by [Quail](https://githu
 uv sync --extra dev
 cd web && npm install && npm run build && cd ..
 
-# Launch with a pre-seeded multi-turn SWE-bench demo dataset
+# Launch with 60 real multi-turn trajectories from internlm/WildClawBench-Trajectories (MIT)
 uv run quail-ea demo
+# Or pull all 720 trajectories across all 12 frontier models:
+# uv run quail-ea demo --runs all --tasks 60
 # Open http://127.0.0.1:8420
 ```
 

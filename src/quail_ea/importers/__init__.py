@@ -17,6 +17,7 @@ from quail_ea.importers.coding_agents import (
 )
 from quail_ea.importers.common import RawTrace, normalize_raw_trace
 from quail_ea.importers.formats import parse_braintrust, parse_generic_jsonl, parse_langfuse
+from quail_ea.importers.openclaw import parse_openclaw_jsonl
 from quail_ea.importers.otlp import parse_otlp_json
 from quail_ea.store import DatasetStore
 
@@ -36,6 +37,8 @@ def detect_format(payload: Any) -> str:
     if isinstance(payload, list) and payload:
         first = payload[0]
         if isinstance(first, dict):
+            if first.get("type") == "session" and (first.get("harness") == "openclaw" or "trace_status" in first):
+                return "openclaw"
             if first.get("type") in ("session_meta", "turn_context", "response_item", "event_msg") and (
                 "payload" in first or "call_id" in first
             ):
@@ -111,6 +114,8 @@ def parse_text_payload(
 
     if chosen == "claude_code":
         return "claude_code", parse_claude_code_jsonl(records, source_name=source_name)
+    if chosen == "openclaw":
+        return "openclaw", parse_openclaw_jsonl(records, source_name=source_name)
     if chosen == "codex":
         return "codex", parse_codex_jsonl(records, source_name=source_name)
     if chosen == "cursor":

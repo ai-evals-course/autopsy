@@ -32,6 +32,7 @@ from quail_ea.schemas import (
     CreateAnnotationRequest,
     CreateAxialCodeRequest,
     CreateDatasetRequest,
+    ImportWildClawRequest,
     MergeAxialCodesRequest,
     PinChartRequest,
     ReviewCodesRequest,
@@ -289,6 +290,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def seed_demo(dataset: str) -> dict[str, Any]:
         ds = registry.create_dataset(dataset)
         return await seed_demo_dataset(ds)
+
+    @app.post("/api/v1/datasets/{dataset}/import-wildclaw")
+    async def import_wildclaw(dataset: str, body: ImportWildClawRequest | None = None) -> dict[str, Any]:
+        from quail_ea.wildclaw import import_wildclawbench
+
+        req_body = body or ImportWildClawRequest()
+        ds = registry.create_dataset(dataset)
+        res = await import_wildclawbench(
+            ds, runs=req_body.runs, max_tasks_per_run=req_body.max_tasks_per_run
+        )
+        bus.publish(dataset, "traces_imported", res)
+        return res
 
     @app.post("/api/v1/datasets/{dataset}/import")
     async def import_traces(

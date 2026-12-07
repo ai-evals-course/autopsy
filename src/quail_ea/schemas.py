@@ -294,6 +294,17 @@ class UiFocusRequest(BaseModel):
     preview_chart: dict[str, Any] | None = None
 
 
+class ImportWildClawRequest(BaseModel):
+    runs: list[str] = Field(
+        default_factory=lambda: [
+            "openclaw-qwen3.8-27b",
+            "openclaw-claude-fable-5",
+            "openclaw-gpt-5.6-sol",
+        ]
+    )
+    max_tasks_per_run: int = Field(default=20, ge=1, le=60)
+
+
 class ReviewCodesRequest(BaseModel):
     trace_ids: list[str] = Field(default_factory=list)
     raw_code: str | None = None
