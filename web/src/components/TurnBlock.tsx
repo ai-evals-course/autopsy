@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { TurnItem } from "../types";
+import { MarkdownView } from "./MarkdownView";
 
 interface DiffLine {
   type: "added" | "removed" | "unchanged";
@@ -29,6 +31,8 @@ export function TurnBlock({
   compareRole?: "shared" | "divergence-start" | "diverged";
   showInlineEvidenceTag?: boolean;
 }) {
+  const [showRaw, setShowRaw] = useState(false);
+  const hasProse = turn.spans.some((sp) => sp.kind !== "thinking" && sp.kind !== "tool_call" && sp.kind !== "tool_result");
   const cls = [
     "turn-block",
     compareRole === "divergence-start"
@@ -55,6 +59,15 @@ export function TurnBlock({
         </span>
         {showInlineEvidenceTag && turn.is_evidence && turn.evidence_label && (
           <span className="chip chip-plum chip-static">{turn.evidence_label}</span>
+        )}
+        {hasProse && (
+          <button
+            className="btn-ghost mono"
+            style={{ marginLeft: "auto", border: 0, padding: "1px 4px", fontSize: 10.5, color: "var(--ink-soft)", cursor: "pointer" }}
+            onClick={() => setShowRaw((r) => !r)}
+          >
+            {showRaw ? "Rendered" : "Raw"}
+          </button>
         )}
       </div>
 
@@ -114,9 +127,17 @@ export function TurnBlock({
           );
         }
 
+        if (showRaw) {
+          return (
+            <div key={sp.span_id} style={{ whiteSpace: "pre-wrap", marginTop: 4, lineHeight: 1.65 }}>
+              {sp.content}
+            </div>
+          );
+        }
+
         return (
-          <div key={sp.span_id} style={{ whiteSpace: "pre-wrap", marginTop: 4, lineHeight: 1.65 }}>
-            {sp.content}
+          <div key={sp.span_id} style={{ marginTop: 4 }}>
+            <MarkdownView text={sp.content} />
           </div>
         );
       })}

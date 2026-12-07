@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { ChartSpec, PinnedChart } from "../types";
+import { MarkdownView } from "./MarkdownView";
 import { MosaicChart } from "./MosaicChart";
 
 export interface DraftChart {
@@ -235,13 +236,16 @@ export function DashboardView({
                         border: "1px solid var(--border)",
                         borderLeft:
                           m.role === "assistant" ? "3px solid var(--crimson)" : "1px solid var(--border)",
-                        whiteSpace: "pre-wrap",
                       }}
                     >
                       <div className="mono soft" style={{ fontSize: 10, marginBottom: 3 }}>
                         {m.role === "user" ? "YOU" : "CLAUDE CODE"}
                       </div>
-                      <div style={{ fontSize: 12.5, lineHeight: 1.5 }}>{m.text}</div>
+                      {m.role === "assistant" ? (
+                        <MarkdownView text={m.text} />
+                      ) : (
+                        <div style={{ fontSize: 12.5, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{m.text}</div>
+                      )}
                     </div>
                   ))}
                 </div>
