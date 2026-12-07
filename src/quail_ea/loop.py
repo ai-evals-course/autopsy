@@ -165,6 +165,10 @@ class ErrorAnalysisLoop:
         self.compiler = PromptCompiler()
         self._debounce_tasks: dict[str, asyncio.Task[None]] = {}
         self._running_tasks: dict[str, tuple[str, asyncio.Task[None]]] = {}  # dataset -> (query_id, task)
+        self._active_state: dict[str, dict[str, Any]] = {}
+
+    def get_active_run(self, dataset: str) -> dict[str, Any] | None:
+        return self._active_state.get(dataset)
 
     def preview_open_coding(self, store: DatasetStore) -> dict[str, Any]:
         notes = store.list_annotations()
@@ -207,12 +211,17 @@ class ErrorAnalysisLoop:
     async def cancel_active_run(self, store: DatasetStore) -> str | None:
         running = self._running_tasks.get(store.slug)
         if not running:
+            active = self._active_state.pop(store.slug, None)
+            if active and active.get("quail_query_id"):
+                self.executor.cancel(active["quail_query_id"])
+                return active["quail_query_id"]
             return None
         query_id, task = running
         self.executor.cancel(query_id)
         if not task.done():
             task.cancel()
         self._running_tasks.pop(store.slug, None)
+        self._active_state.pop(store.slug, None)
         return query_id
 
     async def start_open_coding_run(
@@ -286,10 +295,26 @@ class ErrorAnalysisLoop:
         async def _execute() -> None:
             completed = 0
             last_metrics: dict[str, Any] = {}
+            self._active_state[store.slug] = {
+                "run_id": run_id,
+                "quail_query_id": query_id,
+                "run_type": run_row["run_type"],
+                "status": "running",
+                "completed_rows": 0,
+                "total_rows": len(target_rows),
+                "sql_text": compiled["compiled_sql"],
+                "metrics": {},
+            }
             self.bus.publish(
                 store.slug,
                 "run_started",
-                {"run_id": run_id, "total_rows": len(target_rows), "mode": mode},
+                {
+                    "run_id": run_id,
+                    "run_type": run_row["run_type"],
+                    "total_rows": len(target_rows),
+                    "mode": mode,
+                    "sql_text": compiled["compiled_sql"],
+                },
             )
             try:
                 async for batch_rows, metrics in self.executor.execute_stream(
@@ -319,11 +344,15 @@ class ErrorAnalysisLoop:
                         ]
                     )
                     completed += len(stamped)
+                    if store.slug in self._active_state:
+                        self._active_state[store.slug]["completed_rows"] = completed
+                        self._active_state[store.slug]["metrics"] = metrics
                     self.bus.publish(
                         store.slug,
                         "code_batch",
                         {
                             "run_id": run_id,
+                            "run_type": run_row["run_type"],
                             "completed_rows": completed,
                             "total_rows": len(target_rows),
                             "codes": stamped,
@@ -342,7 +371,13 @@ class ErrorAnalysisLoop:
                 self.bus.publish(
                     store.slug,
                     "run_completed",
-                    {"run_id": run_id, "completed_rows": completed, "metrics": last_metrics},
+                    {
+                        "run_id": run_id,
+                        "run_type": run_row["run_type"],
+                        "completed_rows": completed,
+                        "total_rows": len(target_rows),
+                        "metrics": last_metrics,
+                    },
                 )
             except asyncio.CancelledError:
                 await store.upsert_run(
@@ -353,7 +388,16 @@ class ErrorAnalysisLoop:
                         "finished_at": utc_now(),
                     }
                 )
-                self.bus.publish(store.slug, "run_cancelled", {"run_id": run_id, "completed_rows": completed})
+                self.bus.publish(
+                    store.slug,
+                    "run_cancelled",
+                    {
+                        "run_id": run_id,
+                        "run_type": run_row["run_type"],
+                        "completed_rows": completed,
+                        "total_rows": len(target_rows),
+                    },
+                )
                 raise
             except Exception as exc:
                 await store.upsert_run(
@@ -365,8 +409,13 @@ class ErrorAnalysisLoop:
                         "finished_at": utc_now(),
                     }
                 )
-                self.bus.publish(store.slug, "run_failed", {"run_id": run_id, "error": str(exc)})
+                self.bus.publish(
+                    store.slug,
+                    "run_failed",
+                    {"run_id": run_id, "run_type": run_row["run_type"], "error": str(exc)},
+                )
             finally:
+                self._active_state.pop(store.slug, None)
                 cur = self._running_tasks.get(store.slug)
                 if cur and cur[0] == query_id:
                     self._running_tasks.pop(store.slug, None)
@@ -415,29 +464,70 @@ class ErrorAnalysisLoop:
 
         new_links: list[dict[str, Any]] = []
         last_metrics: dict[str, Any] = {}
-        async for batch_rows, metrics in self.executor.execute_stream(
-            query_id=query_id,
-            sql=sql,
-            tables={"coding_windows": window_tbl},
-            batch_rows=64,
-            task_kind="axial_apply",
-            context={"rows": windows, "axial_codes": active},
-        ):
-            last_metrics = metrics
-            for row in batch_rows:
-                for m in row.get("matches", []):
-                    new_links.append(
-                        {
-                            "trace_id": row["trace_id"],
-                            "axial_code_id": m["axial_code_id"],
-                            "axial_slug": m["axial_slug"],
-                            "source": "quail_if",
-                            "run_id": run_id,
-                            "confidence": m.get("confidence", 0.92),
-                            "evidence_turn": m.get("evidence_turn", 0),
-                            "evidence_quote": m.get("evidence_quote", ""),
-                        }
-                    )
+        completed = 0
+        self._active_state[store.slug] = {
+            "run_id": run_id,
+            "quail_query_id": query_id,
+            "run_type": "axial_apply",
+            "status": "running",
+            "completed_rows": 0,
+            "total_rows": len(windows),
+            "sql_text": sql,
+            "metrics": {},
+        }
+        self.bus.publish(
+            store.slug,
+            "run_started",
+            {"run_id": run_id, "run_type": "axial_apply", "total_rows": len(windows), "sql_text": sql},
+        )
+        try:
+            async for batch_rows, metrics in self.executor.execute_stream(
+                query_id=query_id,
+                sql=sql,
+                tables={"coding_windows": window_tbl},
+                batch_rows=64,
+                task_kind="axial_apply",
+                context={"rows": windows, "axial_codes": active},
+            ):
+                last_metrics = metrics
+                completed += len(batch_rows)
+                if store.slug in self._active_state:
+                    self._active_state[store.slug]["completed_rows"] = completed
+                    self._active_state[store.slug]["metrics"] = metrics
+                self.bus.publish(
+                    store.slug,
+                    "run_progress",
+                    {
+                        "run_id": run_id,
+                        "run_type": "axial_apply",
+                        "completed_rows": completed,
+                        "total_rows": len(windows),
+                        "metrics": metrics,
+                    },
+                )
+                for row in batch_rows:
+                    for m in row.get("matches", []):
+                        new_links.append(
+                            {
+                                "trace_id": row["trace_id"],
+                                "axial_code_id": m["axial_code_id"],
+                                "axial_slug": m["axial_slug"],
+                                "source": "quail_if",
+                                "run_id": run_id,
+                                "confidence": m.get("confidence", 0.92),
+                                "evidence_turn": m.get("evidence_turn", 0),
+                                "evidence_quote": m.get("evidence_quote", ""),
+                            }
+                        )
+        except asyncio.CancelledError:
+            self.bus.publish(
+                store.slug,
+                "run_cancelled",
+                {"run_id": run_id, "run_type": "axial_apply", "completed_rows": completed, "total_rows": len(windows)},
+            )
+            raise
+        finally:
+            self._active_state.pop(store.slug, None)
 
         written = await store.set_trace_axial_codes(new_links, replace_all=True)
         run_row = {
@@ -459,6 +549,17 @@ class ErrorAnalysisLoop:
             "finished_at": utc_now(),
         }
         await store.upsert_run(run_row)
+        self.bus.publish(
+            store.slug,
+            "run_completed",
+            {
+                "run_id": run_id,
+                "run_type": "axial_apply",
+                "completed_rows": len(windows),
+                "total_rows": len(windows),
+                "metrics": last_metrics,
+            },
+        )
         self.bus.publish(store.slug, "axial_applied", {"run_id": run_id, "links_written": written})
         return {"run": run_row, "links_written": written}
 

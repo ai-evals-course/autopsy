@@ -35,6 +35,25 @@ export default function App() {
   const [liveStatus, setLiveStatus] = useState<string>("idle");
   const [codingBusy, setCodingBusy] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [activeRun, setActiveRun] = useState<{
+    run_id: string;
+    run_type: string;
+    status: "running" | "succeeded" | "cancelled" | "failed";
+    completed_rows: number;
+    total_rows: number;
+    sql_text?: string;
+    error?: string;
+    metrics?: {
+      wall_s?: number;
+      fresh_tokens?: number;
+      cached_tokens?: number;
+      usd_per_query?: number;
+      backend?: string;
+      model?: string;
+    };
+  } | null>(null);
+  const [showRunSql, setShowRunSql] = useState(false);
+  const [stoppingRun, setStoppingRun] = useState(false);
   const [health, setHealth] = useState<{
     backend: "quail-flight" | "quail-modal-http" | "local-sim";
     quail_endpoint: string;
@@ -74,34 +93,155 @@ export default function App() {
     void loadTraces();
   }, [dataset, outcome, model, axialCode, reviewStatus, search, refreshTick]);
 
-  // Live SSE stream subscription
+  // Live SSE stream subscription + restore any in-flight Quail query on page load
   useEffect(() => {
+    void api
+      .getActiveRun(dataset)
+      .then((res) => {
+        if (res.active_run) {
+          setActiveRun({
+            ...res.active_run,
+            status: "running",
+          });
+          setCodingBusy(true);
+        }
+      })
+      .catch(() => {});
+
     const es = new EventSource(`/api/v1/datasets/${dataset}/events`);
     es.addEventListener("run_started", (ev) => {
       try {
-        const d = JSON.parse((ev as MessageEvent).data) as { total_rows?: number };
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          total_rows?: number;
+          sql_text?: string;
+        };
+        setCodingBusy(true);
+        setStoppingRun(false);
+        setActiveRun({
+          run_id: d.run_id ?? "",
+          run_type: d.run_type ?? "open_code",
+          status: "running",
+          completed_rows: 0,
+          total_rows: d.total_rows ?? 0,
+          sql_text: d.sql_text,
+        });
         setLiveStatus(`coding 0 / ${d.total_rows ?? "?"} traces…`);
       } catch {
         setLiveStatus("coding…");
       }
     });
-    es.addEventListener("code_batch", (ev) => {
+    const onProgress = (ev: Event) => {
       try {
-        const d = JSON.parse((ev as MessageEvent).data) as { completed_rows?: number; total_rows?: number };
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          completed_rows?: number;
+          total_rows?: number;
+          metrics?: {
+            wall_s?: number;
+            fresh_tokens?: number;
+            cached_tokens?: number;
+            usd_per_query?: number;
+            backend?: string;
+            model?: string;
+          };
+        };
+        setCodingBusy(true);
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "running",
+          completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
+          total_rows: d.total_rows ?? prev?.total_rows ?? 0,
+          sql_text: prev?.sql_text,
+          metrics: d.metrics ?? prev?.metrics,
+        }));
         setLiveStatus(`streaming ${d.completed_rows ?? 0} / ${d.total_rows ?? "?"} traces…`);
       } catch {
         setLiveStatus("streaming codes…");
       }
       setRefreshTick((t) => t + 1);
-    });
+    };
+    es.addEventListener("code_batch", onProgress);
+    es.addEventListener("run_progress", onProgress);
     es.addEventListener("run_completed", (ev) => {
       try {
-        const d = JSON.parse((ev as MessageEvent).data) as { completed_rows?: number };
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          completed_rows?: number;
+          total_rows?: number;
+          metrics?: {
+            wall_s?: number;
+            fresh_tokens?: number;
+            cached_tokens?: number;
+            usd_per_query?: number;
+            backend?: string;
+            model?: string;
+          };
+        };
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "succeeded",
+          completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
+          total_rows: d.total_rows ?? prev?.total_rows ?? d.completed_rows ?? 0,
+          sql_text: prev?.sql_text,
+          metrics: d.metrics ?? prev?.metrics,
+        }));
         setLiveStatus(`coded ${d.completed_rows ?? 0} traces · up to date`);
       } catch {
         setLiveStatus("up to date");
       }
       setCodingBusy(false);
+      setStoppingRun(false);
+      setRefreshTick((t) => t + 1);
+    });
+    es.addEventListener("run_cancelled", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as {
+          run_id?: string;
+          run_type?: string;
+          completed_rows?: number;
+          total_rows?: number;
+        };
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "cancelled",
+          completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
+          total_rows: d.total_rows ?? prev?.total_rows ?? 0,
+          sql_text: prev?.sql_text,
+          metrics: prev?.metrics,
+        }));
+        setLiveStatus(`stopped at ${d.completed_rows ?? 0} / ${d.total_rows ?? "?"} traces`);
+      } catch {
+        setLiveStatus("stopped");
+      }
+      setCodingBusy(false);
+      setStoppingRun(false);
+      setRefreshTick((t) => t + 1);
+    });
+    es.addEventListener("run_failed", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as { error?: string; run_id?: string; run_type?: string };
+        setActiveRun((prev) => ({
+          run_id: d.run_id ?? prev?.run_id ?? "",
+          run_type: d.run_type ?? prev?.run_type ?? "open_code",
+          status: "failed",
+          completed_rows: prev?.completed_rows ?? 0,
+          total_rows: prev?.total_rows ?? 0,
+          sql_text: prev?.sql_text,
+          error: d.error ?? "Quail query failed",
+        }));
+        setLiveStatus(`failed: ${d.error ?? "unknown error"}`);
+      } catch {
+        setLiveStatus("failed");
+      }
+      setCodingBusy(false);
+      setStoppingRun(false);
       setRefreshTick((t) => t + 1);
     });
     es.addEventListener("axial_applied", () => setRefreshTick((t) => t + 1));
@@ -161,17 +301,28 @@ export default function App() {
 
   const handleStartCoding = async () => {
     setCodingBusy(true);
+    setStoppingRun(false);
     setLiveStatus("starting Quail open coding…");
     setLiveDrawerOpen(true);
     try {
       await api.startOpenCoding(dataset, "open_code_uncoded");
-      setTimeout(() => {
-        setRefreshTick((t) => t + 1);
-        setCodingBusy(false);
-      }, 600);
     } catch (err) {
       setLiveStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
       setCodingBusy(false);
+    }
+  };
+
+  const handleStopRun = async () => {
+    setStoppingRun(true);
+    setLiveStatus("cancelling Quail query…");
+    try {
+      await api.cancelRun(dataset);
+      setActiveRun((prev) => (prev && prev.status === "running" ? { ...prev, status: "cancelled" } : prev));
+      setCodingBusy(false);
+    } catch (err) {
+      setLiveStatus(`cancel error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setStoppingRun(false);
     }
   };
 
@@ -248,9 +399,24 @@ export default function App() {
               : `Quail GPU · ${health.quail_model}`}
           </span>
         )}
-        <button className="btn btn-sm btn-primary" disabled={codingBusy} onClick={handleStartCoding}>
-          {codingBusy ? "Coding…" : "Run open coding"}
-        </button>
+        {codingBusy ? (
+          <button
+            className="btn btn-sm"
+            disabled={stoppingRun}
+            onClick={() => void handleStopRun()}
+            style={{
+              background: "#c41230",
+              color: "#fff",
+              borderColor: "#c41230",
+            }}
+          >
+            {stoppingRun ? "Stopping…" : "Stop Quail query"}
+          </button>
+        ) : (
+          <button className="btn btn-sm btn-primary" onClick={() => void handleStartCoding()}>
+            Run open coding
+          </button>
+        )}
         <button
           className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : "btn-ghost"}`}
           onClick={() => setLiveDrawerOpen(!liveDrawerOpen)}
@@ -286,6 +452,150 @@ export default function App() {
         </button>
         <span className="url-pill">{activeUrl}</span>
       </nav>
+
+      {activeRun && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "9px 14px",
+            borderRadius: 6,
+            border: "1px solid var(--border)",
+            background:
+              activeRun.status === "failed"
+                ? "#fef2f2"
+                : activeRun.status === "cancelled"
+                  ? "#fffbeb"
+                  : "var(--surface-muted)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <strong className="mono" style={{ fontSize: 12, color: "var(--ink-em)" }}>
+              {activeRun.status === "running"
+                ? `Quail ${activeRun.run_type.replaceAll("_", " ")} running`
+                : activeRun.status === "succeeded"
+                  ? `Quail ${activeRun.run_type.replaceAll("_", " ")} finished`
+                  : activeRun.status === "cancelled"
+                    ? `Quail ${activeRun.run_type.replaceAll("_", " ")} stopped`
+                    : `Quail ${activeRun.run_type.replaceAll("_", " ")} failed`}
+            </strong>
+            <span className="mono muted" style={{ fontSize: 12 }}>
+              {activeRun.completed_rows} / {activeRun.total_rows} traces (
+              {activeRun.total_rows > 0
+                ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
+                : 0}
+              %)
+            </span>
+            {activeRun.metrics?.wall_s !== undefined && (
+              <span className="mono muted" style={{ fontSize: 11.5 }}>
+                {activeRun.metrics.wall_s.toFixed(1)}s
+              </span>
+            )}
+            {activeRun.metrics?.fresh_tokens !== undefined && (
+              <span className="mono muted" style={{ fontSize: 11.5 }}>
+                {activeRun.metrics.fresh_tokens.toLocaleString()} fresh tok
+                {activeRun.metrics.cached_tokens
+                  ? ` · ${activeRun.metrics.cached_tokens.toLocaleString()} KV cached`
+                  : ""}
+              </span>
+            )}
+            {activeRun.metrics?.usd_per_query !== undefined && (
+              <span className="mono muted" style={{ fontSize: 11.5 }}>
+                ${activeRun.metrics.usd_per_query.toFixed(4)}
+              </span>
+            )}
+            {activeRun.error && (
+              <span className="mono" style={{ fontSize: 11.5, color: "#b91c1c" }}>
+                {activeRun.error}
+              </span>
+            )}
+            <div style={{ flex: 1 }} />
+            {activeRun.sql_text && (
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => setShowRunSql((s) => !s)}
+                style={{ fontSize: 11 }}
+              >
+                {showRunSql ? "Hide SQL" : "Inspect SQL"}
+              </button>
+            )}
+            {activeRun.status === "running" ? (
+              <button
+                className="btn btn-sm"
+                disabled={stoppingRun}
+                onClick={() => void handleStopRun()}
+                style={{
+                  background: "#c41230",
+                  color: "#fff",
+                  borderColor: "#c41230",
+                  fontSize: 11.5,
+                }}
+              >
+                {stoppingRun ? "Stopping…" : "Stop"}
+              </button>
+            ) : (
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setActiveRun(null);
+                  setShowRunSql(false);
+                }}
+                style={{ fontSize: 11 }}
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+          <div
+            style={{
+              marginTop: 7,
+              height: 5,
+              width: "100%",
+              background: "rgba(0,0,0,0.08)",
+              borderRadius: 99,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: "100%",
+                width: `${
+                  activeRun.total_rows > 0
+                    ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
+                    : activeRun.status === "succeeded"
+                      ? 100
+                      : 15
+                }%`,
+                background:
+                  activeRun.status === "failed"
+                    ? "#b91c1c"
+                    : activeRun.status === "cancelled"
+                      ? "#d97706"
+                      : activeRun.status === "succeeded"
+                        ? "#137a45"
+                        : "#c41230",
+                transition: "width 180ms ease",
+              }}
+            />
+          </div>
+          {showRunSql && activeRun.sql_text && (
+            <pre
+              className="mono"
+              style={{
+                marginTop: 8,
+                marginBottom: 0,
+                padding: 8,
+                fontSize: 11,
+                background: "var(--surface)",
+                border: "1px solid var(--border)",
+                borderRadius: 4,
+                overflowX: "auto",
+              }}
+            >
+              {activeRun.sql_text}
+            </pre>
+          )}
+        </div>
+      )}
 
       <div className={liveDrawerOpen && tab !== "agent" ? "two-col-main" : ""}>
         <div>

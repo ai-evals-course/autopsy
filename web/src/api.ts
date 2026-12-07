@@ -139,6 +139,31 @@ export const api = {
       body: JSON.stringify({ run_type: runType }),
     }),
 
+  getActiveRun: (dataset: string) =>
+    req<{
+      active_run: {
+        run_id: string;
+        run_type: string;
+        status: string;
+        completed_rows: number;
+        total_rows: number;
+        sql_text?: string;
+        metrics?: {
+          wall_s?: number;
+          fresh_tokens?: number;
+          cached_tokens?: number;
+          usd_per_query?: number;
+          backend?: string;
+          model?: string;
+        };
+      } | null;
+    }>(`/api/v1/datasets/${dataset}/runs/active`),
+
+  cancelRun: (dataset: string) =>
+    req<{ cancelled_query_id: string | null }>(`/api/v1/datasets/${dataset}/runs/cancel`, {
+      method: "POST",
+    }),
+
   listOpenCodes: (dataset: string) =>
     req<{ open_codes: OpenCodeSummary[] }>(`/d/${dataset}/open-codes.json`),
 

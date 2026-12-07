@@ -424,6 +424,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await loop.run_semantic_divergence(ds)
         raise HTTPException(status_code=400, detail=f"Unsupported run_type: {body.run_type}")
 
+    @app.get("/api/v1/datasets/{dataset}/runs/active")
+    async def get_active_run(dataset: str) -> dict[str, Any]:
+        return {"active_run": loop.get_active_run(dataset)}
+
     @app.post("/api/v1/datasets/{dataset}/runs/cancel")
     async def cancel_run(dataset: str) -> dict[str, Any]:
         ds = registry.get_dataset(dataset)
