@@ -18,7 +18,7 @@ uv run quail-ea demo
 
 ### Import your own dumped traces
 
-Supports **Claude Code session logs** (`~/.claude/projects/...`), **OpenTelemetry / OTLP JSON**, **Langfuse**, **Braintrust**, and **generic JSONL**:
+Supports **Claude Code** (`~/.claude/projects/...`), **Codex CLI** (`~/.codex/sessions/...`), **Cursor** (`~/.cursor/...`), **Antigravity**, **OpenClaw / WildClawBench**, **OpenTelemetry / OTLP JSON**, **Langfuse**, **Braintrust**, and **generic JSONL** (single files, folders, or `.zip` archives via CLI or the UI's **Upload traces** button):
 
 ```bash
 uv run quail-ea import ~/.claude/projects/my-project/ --dataset claude-dev
@@ -44,7 +44,7 @@ uv run quail-ea demo --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a
 ### Install as a Claude Code Plugin
 
 ```bash
-claude --plugin-dir /path/to/quail-ea
+claude --plugin-dir /path/to/error-analysis-plugin-quail
 ```
 
 Exposes `/ea:import`, `/ea:code`, `/ea:axial`, `/ea:query`, skills (`error-analysis`, `quail-sql-traces`), the `quail-ea` MCP server (`quail-ea-mcp`), and an opt-in `SessionEnd` hook (`hooks/session-capture.json`).
@@ -57,10 +57,6 @@ Every view exposes `.json`, `.csv`, `.jsonl`, and `.parquet` siblings:
 - `/d/{dataset}/traces/{trace_id}.json` — full sequential turns, spans, notes, open code, and axial codes
 - `/d/{dataset}/compare/{left_id}/{right_id}.json` — structural + Quail `AI.MAP` semantic divergence
 - `/d/{dataset}/axial-codes.json`, `/d/{dataset}/open-codes.json`, `/d/{dataset}/charts.json`, `/d/{dataset}/sql.json?sql=...`
-
-## Design Proposal
-
-See [`docs/PROPOSAL.md`](./docs/PROPOSAL.md).
 
 ## Inspiration
 
