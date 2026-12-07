@@ -159,6 +159,56 @@ export function TraceReaderView({
         </div>
       </div>
 
+      {/* Structured trace attributes (grader score, metadata, tokens, cost) */}
+      {(detail.reward !== undefined && detail.reward !== null) ||
+      Object.keys(detail.metadata || {}).length > 0 ? (
+        <details style={{ marginBottom: 14 }}>
+          <summary>
+            Trace attributes
+            {detail.reward !== undefined && detail.reward !== null
+              ? ` · grader score: ${detail.reward.toFixed(2)}`
+              : ""}
+          </summary>
+          <div
+            className="mono"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+              gap: "6px 16px",
+              marginTop: 8,
+              fontSize: 11.5,
+            }}
+          >
+            {detail.reward !== undefined && detail.reward !== null && (
+              <div>
+                <span className="soft">grader_score: </span>
+                <span>{detail.reward.toFixed(3)}</span>
+              </div>
+            )}
+            <div>
+              <span className="soft">tokens: </span>
+              <span>
+                {detail.tokens_in.toLocaleString()} in / {detail.tokens_out.toLocaleString()} out
+              </span>
+            </div>
+            {detail.cost_usd > 0 && (
+              <div>
+                <span className="soft">cost_usd: </span>
+                <span>${detail.cost_usd.toFixed(4)}</span>
+              </div>
+            )}
+            {Object.entries(detail.metadata || {})
+              .filter(([, v]) => v !== "" && v !== null && v !== undefined)
+              .map(([k, v]) => (
+                <div key={k} style={{ overflowWrap: "anywhere" }}>
+                  <span className="soft">{k}: </span>
+                  <span>{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
+                </div>
+              ))}
+          </div>
+        </details>
+      ) : null}
+
       {showAllNotes && (
         <div className="filter-box" style={{ marginBottom: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>

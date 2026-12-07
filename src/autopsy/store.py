@@ -383,6 +383,19 @@ class DatasetStore:
             else:
                 r_status = "ai_draft"
 
+            raw_summary = t.get("summary", "") or ""
+            if re.match(r"^\[[^\]]+\]\s+score\s+[0-9.]+", raw_summary):
+                # Clean up legacy synthetic OpenClaw summary strings from previously cached DBs
+                btxt = t.get("behavior_text") or ""
+                lines_clean = [
+                    ln.strip()
+                    for ln in btxt.splitlines()
+                    if ln.strip()
+                    and not ln.strip().startswith("[")
+                    and "restricted, non-interactive environment" not in ln.lower()
+                ]
+                raw_summary = " ".join(" ".join(lines_clean).split())[:160] if lines_clean else ""
+
             enriched.append(
                 {
                     "trace_id": tid,
@@ -402,7 +415,7 @@ class DatasetStore:
                     "turn_count": t.get("turn_count", 0),
                     "tool_call_count": t.get("tool_call_count", 0),
                     "tool_error_count": t.get("tool_error_count", 0),
-                    "summary": t.get("summary", ""),
+                    "summary": raw_summary,
                     "metadata": json.loads(t.get("metadata_json") or "{}"),
                     "span_timeline": timeline,
                     "open_code_state": oc_state,

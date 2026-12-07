@@ -266,23 +266,6 @@ export function TracesView({
                     </button>
                     {row.task_id && <span className="mono muted">{row.task_id}</span>}
                     <span className="mono soft">· {row.model}</span>
-                    {row.reward !== undefined && row.reward !== null && (
-                      <span className="mono soft" style={{ fontSize: 11.5 }}>
-                        · score {row.reward.toFixed(2)}
-                      </span>
-                    )}
-                    {typeof row.metadata?.task_category === "string" && row.metadata.task_category && (
-                      <span className="chip chip-static" style={{ fontSize: 10.5, padding: "1px 6px" }}>
-                        {row.metadata.task_category}
-                      </span>
-                    )}
-                    {typeof row.metadata?.trace_status === "string" &&
-                      row.metadata.trace_status &&
-                      row.metadata.trace_status !== "completed" && (
-                        <span className="chip chip-warn chip-static" style={{ fontSize: 10.5, padding: "1px 6px" }}>
-                          {row.metadata.trace_status}
-                        </span>
-                      )}
                     {row.note_count > 0 && (
                       <span className="mono soft" style={{ fontSize: 11.5 }}>
                         · {row.note_count} note{row.note_count > 1 ? "s" : ""}

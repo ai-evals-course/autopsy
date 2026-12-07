@@ -91,10 +91,15 @@ export interface TraceDetail {
   task_id: string;
   model: string;
   outcome: string;
+  reward?: number | null;
   duration_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
   turn_count: number;
   tool_error_count: number;
   summary: string;
+  metadata?: Record<string, unknown>;
   span_timeline: TimelineSegment[];
   open_code_state: "coded" | "uncoded" | "no_issue";
   open_code: string | null;
