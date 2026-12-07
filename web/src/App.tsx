@@ -3,6 +3,7 @@ import { api } from "./api";
 import { AxialCodesView } from "./components/AxialCodesView";
 import { CompareView } from "./components/CompareView";
 import { DashboardView, type DraftChart } from "./components/DashboardView";
+import { QuailServerModal } from "./components/QuailServerModal";
 import { TraceReaderView } from "./components/TraceReaderView";
 import { TracesView } from "./components/TracesView";
 import { UploadModal } from "./components/UploadModal";
@@ -31,6 +32,7 @@ export default function App() {
   const [openCodes, setOpenCodes] = useState<OpenCodeSummary[]>([]);
   const [liveDrawerOpen, setLiveDrawerOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [gpuModalOpen, setGpuModalOpen] = useState(false);
   const [liveStatus, setLiveStatus] = useState<string>("idle");
   const [codingBusy, setCodingBusy] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -298,6 +300,10 @@ export default function App() {
   };
 
   const handleStartCoding = async () => {
+    if (health?.backend === "unconfigured") {
+      setGpuModalOpen(true);
+      return;
+    }
     setCodingBusy(true);
     setStoppingRun(false);
     setLiveStatus("starting Quail open coding…");
@@ -376,24 +382,25 @@ export default function App() {
         )}
         <div style={{ flex: 1 }} />
         {health && (
-          <span
-            className="pill"
+          <button
+            className="btn btn-sm"
+            onClick={() => setGpuModalOpen(true)}
             title={
               health.backend === "unconfigured"
-                ? "No Quail GPU backend connected. Run on a CUDA GPU host or pass --quail-endpoint grpc://... or https://...modal.run to run Quail AI-SQL."
-                : `Connected to Quail GPU (${health.backend}): ${health.quail_endpoint || health.quail_device}`
+                ? "Click to start a Modal H100 GPU or connect a remote Quail server."
+                : `Connected to Quail GPU (${health.backend}): ${health.quail_endpoint || health.quail_device}. Click to manage.`
             }
             style={{
               background: health.backend === "unconfigured" ? "#fef3c7" : "#dcfce7",
               color: health.backend === "unconfigured" ? "#92400e" : "#166534",
               borderColor: health.backend === "unconfigured" ? "#fde68a" : "#bbf7d0",
-              fontSize: 11,
+              fontSize: 11.5,
             }}
           >
             {health.backend === "unconfigured"
-              ? "No Quail GPU connected"
+              ? "Start / connect Quail GPU"
               : `Quail GPU · ${health.quail_model}`}
-          </span>
+          </button>
         )}
         {codingBusy ? (
           <button
@@ -732,6 +739,14 @@ export default function App() {
           }}
         />
       )}
+
+      <QuailServerModal
+        open={gpuModalOpen}
+        onClose={() => setGpuModalOpen(false)}
+        onUpdated={() => {
+          void api.getHealth().then(setHealth).catch(() => {});
+        }}
+      />
     </div>
   );
 }

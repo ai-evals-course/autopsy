@@ -129,3 +129,20 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
         no_gpu = client.post("/api/v1/datasets/swe-bench-qwen/runs", json={"run_type": "open_code_uncoded"})
         assert no_gpu.status_code == 503
         assert "No Quail GPU backend" in no_gpu.json()["detail"]
+
+    # Runtime Quail GPU server connect / status / disconnect endpoints
+    qst = client.get("/api/v1/quail/status")
+    assert qst.status_code == 200
+    assert "modal_cli_available" in qst.json()
+
+    conn = client.post(
+        "/api/v1/quail/connect",
+        json={"endpoint": "grpc://127.0.0.1:50051", "model": "qwen4-35b-a3b-fp8", "warm": False},
+    )
+    assert conn.status_code == 200
+    assert conn.json()["backend"] == "quail-flight"
+    assert client.get("/api/health").json()["backend"] == "quail-flight"
+
+    disc = client.post("/api/v1/quail/disconnect")
+    assert disc.status_code == 200
+    assert disc.json()["endpoint"] == ""

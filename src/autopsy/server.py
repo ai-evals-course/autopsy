@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
+import re
+import shutil
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
@@ -35,6 +39,7 @@ from autopsy.schemas import (
     ImportWildClawRequest,
     MergeAxialCodesRequest,
     PinChartRequest,
+    QuailConnectRequest,
     ReviewCodesRequest,
     SqlRequest,
     StartRunRequest,
@@ -549,6 +554,183 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/agent/status")
     async def agent_status() -> dict[str, Any]:
         return agent.status()
+
+    # -----------------------------------------------------------------------
+    # Quail GPU Server lifecycle (connect, probe/warm, deploy & stop Modal H100)
+    # -----------------------------------------------------------------------
+    modal_state: dict[str, Any] = {
+        "status": "idle",  # idle | deploying | warming | ready | failed | stopping
+        "logs": [],
+        "url": "",
+        "error": "",
+    }
+    repo_root = Path(__file__).resolve().parents[2]
+    modal_app_file = repo_root / "modal_worker" / "app.py"
+
+    def _modal_bin() -> str | None:
+        return shutil.which("modal")
+
+    @app.get("/api/v1/quail/status")
+    async def quail_status() -> dict[str, Any]:
+        return {
+            "backend": executor.backend_mode,
+            "endpoint": cfg.quail_endpoint or "",
+            "model": cfg.quail_model,
+            "device": cfg.quail_device,
+            "has_token": bool(cfg.quail_server_token),
+            "modal_cli_available": _modal_bin() is not None,
+            "modal_worker_present": modal_app_file.exists(),
+            "deploy": {
+                "status": modal_state["status"],
+                "url": modal_state["url"],
+                "error": modal_state["error"],
+                "logs": modal_state["logs"][-40:],
+            },
+        }
+
+    @app.post("/api/v1/quail/connect")
+    async def quail_connect(body: QuailConnectRequest) -> dict[str, Any]:
+        ep = body.endpoint.strip().rstrip("/")
+        if not (ep.startswith("http://") or ep.startswith("https://") or ep.startswith("grpc://") or ep.startswith("grpc+tls://")):
+            raise HTTPException(
+                status_code=400,
+                detail="Endpoint must start with https://, http://, grpc://, or grpc+tls://",
+            )
+        cfg.quail_endpoint = ep
+        if body.token is not None and body.token.strip():
+            cfg.quail_server_token = body.token.strip()
+        if body.model:
+            cfg.quail_model = body.model.strip()
+        if body.device:
+            cfg.quail_device = body.device.strip()
+
+        probe: dict[str, Any] = {"ok": True, "detail": "configured"}
+        if body.warm and (ep.startswith("http://") or ep.startswith("https://")):
+            try:
+                async with httpx.AsyncClient(timeout=90.0) as http:
+                    r = await http.get(f"{ep}/health")
+                    r.raise_for_status()
+                    probe = {"ok": True, "health": r.json()}
+            except Exception as exc:
+                probe = {"ok": False, "error": str(exc)}
+
+        return {
+            "backend": executor.backend_mode,
+            "endpoint": cfg.quail_endpoint,
+            "model": cfg.quail_model,
+            "device": cfg.quail_device,
+            "probe": probe,
+        }
+
+    @app.post("/api/v1/quail/disconnect")
+    async def quail_disconnect() -> dict[str, Any]:
+        cfg.quail_endpoint = None
+        return {
+            "backend": executor.backend_mode,
+            "endpoint": "",
+            "model": cfg.quail_model,
+            "device": cfg.quail_device,
+        }
+
+    @app.post("/api/v1/quail/deploy-modal")
+    async def quail_deploy_modal(request: Request) -> dict[str, Any]:
+        modal_bin = _modal_bin()
+        if not modal_bin:
+            raise HTTPException(
+                status_code=400,
+                detail="Modal CLI not found on PATH. Install it with `uv pip install modal && modal setup`.",
+            )
+        if not modal_app_file.exists():
+            raise HTTPException(status_code=404, detail=f"Modal worker file not found: {modal_app_file}")
+        if modal_state["status"] in ("deploying", "warming"):
+            return {"status": modal_state["status"], "logs": modal_state["logs"][-40:]}
+
+        body: dict[str, Any] = {}
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if body.get("token"):
+            cfg.quail_server_token = str(body["token"]).strip()
+        if body.get("model"):
+            cfg.quail_model = str(body["model"]).strip()
+
+        modal_state["status"] = "deploying"
+        modal_state["logs"] = [f"$ {modal_bin} deploy {modal_app_file}"]
+        modal_state["url"] = ""
+        modal_state["error"] = ""
+
+        async def _run_deploy() -> None:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    modal_bin,
+                    "deploy",
+                    str(modal_app_file),
+                    cwd=str(repo_root),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                )
+                found_url = ""
+                assert proc.stdout is not None
+                async for raw_line in proc.stdout:
+                    line = raw_line.decode("utf-8", errors="replace").rstrip()
+                    if line:
+                        modal_state["logs"].append(line)
+                        m = re.search(r"(https://[A-Za-z0-9._-]+\.modal\.run)", line)
+                        if m:
+                            found_url = m.group(1)
+                            modal_state["url"] = found_url
+                rc = await proc.wait()
+                if rc != 0:
+                    modal_state["status"] = "failed"
+                    modal_state["error"] = f"modal deploy exited with code {rc}"
+                    return
+                if not found_url:
+                    modal_state["status"] = "failed"
+                    modal_state["error"] = "Deploy finished but no https://...modal.run URL was found in output."
+                    return
+
+                cfg.quail_endpoint = found_url
+                modal_state["status"] = "warming"
+                modal_state["logs"].append(f"Connected to {found_url} — warming H100 container (/health)…")
+                try:
+                    async with httpx.AsyncClient(timeout=180.0) as http:
+                        r = await http.get(f"{found_url}/health")
+                        r.raise_for_status()
+                        modal_state["logs"].append(f"GPU ready: {r.text}")
+                except Exception as exc:
+                    modal_state["logs"].append(f"Warmup note (endpoint still connected): {exc}")
+                modal_state["status"] = "ready"
+            except Exception as exc:
+                modal_state["status"] = "failed"
+                modal_state["error"] = str(exc)
+                modal_state["logs"].append(f"Error: {exc}")
+
+        asyncio.create_task(_run_deploy())
+        return {"status": "deploying", "logs": modal_state["logs"]}
+
+    @app.post("/api/v1/quail/stop-modal")
+    async def quail_stop_modal() -> dict[str, Any]:
+        modal_bin = _modal_bin()
+        if not modal_bin:
+            raise HTTPException(status_code=400, detail="Modal CLI not found on PATH.")
+        modal_state["status"] = "stopping"
+        proc = await asyncio.create_subprocess_exec(
+            modal_bin,
+            "app",
+            "stop",
+            "autopsy-gpu",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await proc.communicate()
+        text = out.decode("utf-8", errors="replace").strip()
+        cfg.quail_endpoint = None
+        modal_state["status"] = "idle"
+        modal_state["url"] = ""
+        if text:
+            modal_state["logs"].append(text)
+        return {"stopped": proc.returncode == 0, "output": text, "backend": executor.backend_mode}
 
     @app.post("/api/v1/datasets/{dataset}/agent/chat")
     async def agent_chat(dataset: str, request: Request, body: AgentChatRequest) -> dict[str, Any]:
