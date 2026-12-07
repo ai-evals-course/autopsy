@@ -1,4 +1,4 @@
-"""UW IDL Mosaic SQL connector (DuckDB zero-copy over LanceDB Arrow tables) + declarative Mosaic specs."""
+"""Mosaic SQL connector (DuckDB zero-copy over LanceDB Arrow tables) + consistent cross-filtered chart specs."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from quail_ea.store import TABLE_SCHEMAS, DatasetStore
 
 
 def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:
-    """Build a clean denormalized Arrow table for interactive Mosaic cross-filtering."""
+    """Build a clean denormalized Arrow table for interactive cross-filtering."""
     res = store.query_traces(limit=50_000)
     rows: list[dict[str, Any]] = []
     for r in res["rows"]:
@@ -27,13 +27,14 @@ def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:
             "turn_count": int(r["turn_count"] or 0),
             "tool_error_count": int(r["tool_error_count"] or 0),
             "open_code_state": r["open_code_state"] or "uncoded",
+            "review_status": r["review_status"] or "uncoded",
             "open_code": r["open_code"] or "none",
         }
         if axials:
             for ac in axials:
                 rows.append({**base, "axial_code": ac["name"], "axial_slug": ac["slug"]})
         else:
-            rows.append({**base, "axial_code": "Unassigned", "axial_slug": "none"})
+            rows.append({**base, "axial_code": "Untagged", "axial_slug": "none"})
 
     schema = pa.schema(
         [
@@ -45,6 +46,7 @@ def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:
             pa.field("turn_count", pa.int32()),
             pa.field("tool_error_count", pa.int32()),
             pa.field("open_code_state", pa.string()),
+            pa.field("review_status", pa.string()),
             pa.field("open_code", pa.string()),
             pa.field("axial_code", pa.string()),
             pa.field("axial_slug", pa.string()),
@@ -99,15 +101,19 @@ class MosaicDuckDBPool:
 
 
 def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) -> dict[str, dict[str, Any]]:
-    """Declarative UW IDL Mosaic JSON specs (@uwdata/mosaic-spec) with cross-filtering."""
+    """Declarative cross-filtered Mosaic JSON specs with ONE consistent semantic palette:
+    crimson (#c41230) = fail, forest green (#137a45) = pass, grey (#8a8787) = unknown.
+    """
     sat_tbl = _build_saturation_arrow(store)
     max_distinct = max(sat_tbl.column("distinct_codes").to_pylist() or [0])
 
-    # 1. Interactive cross-filtered Axial Code + Model Breakdown + Turn Count Brush
+    outcome_scale = {
+        "colorDomain": ["fail", "pass", "unknown"],
+        "colorRange": ["#c41230", "#137a45", "#8a8787"],
+    }
+
+    # 1. Interactive cross-filtered Axial Code × Model × Turns (consistent outcome colors everywhere)
     model_breakdown_spec: dict[str, Any] = {
-        "meta": {
-            "title": "Axial Codes × Model × Turns (Click bars or brush turns to cross-filter)",
-        },
         "params": {
             "brush": {"select": "crossfilter"},
         },
@@ -121,15 +127,16 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
                                 "data": {"from": "trace_analysis", "filterBy": "$brush"},
                                 "x": {"count": None},
                                 "y": "axial_code",
-                                "fill": "#c41230",
+                                "fill": "outcome",
                                 "sort": {"y": "-x"},
                             },
                             {"select": "toggleY", "as": "$brush"},
-                            {"select": "highlight", "by": "$brush"},
+                            {"select": "highlight", "by": "$brush", "fillOpacity": 0.22},
                         ],
-                        "width": 360,
-                        "height": 190,
-                        "marginLeft": 130,
+                        **outcome_scale,
+                        "width": 380,
+                        "height": 195,
+                        "marginLeft": 135,
                         "xLabel": "Traces",
                         "yLabel": None,
                         "xTickFormat": "d",
@@ -144,12 +151,11 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
                                 "fill": "outcome",
                             },
                             {"select": "toggleX", "as": "$brush"},
-                            {"select": "highlight", "by": "$brush"},
+                            {"select": "highlight", "by": "$brush", "fillOpacity": 0.22},
                         ],
-                        "width": 260,
-                        "height": 190,
-                        "colorDomain": ["fail", "pass", "unknown"],
-                        "colorRange": ["#c41230", "#137a45", "#8a8787"],
+                        **outcome_scale,
+                        "width": 270,
+                        "height": 195,
                         "xLabel": "Model",
                         "yLabel": "Traces",
                         "yTickFormat": "d",
@@ -161,15 +167,16 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
                     {
                         "mark": "rectY",
                         "data": {"from": "trace_analysis", "filterBy": "$brush"},
-                        "x": {"bin": "turn_count", "maxbins": 12},
+                        "x": {"bin": "turn_count", "maxbins": 10},
                         "y": {"count": None},
-                        "fill": "#1f6f8b",
+                        "fill": "outcome",
                         "inset": 0.5,
                     },
                     {"select": "intervalX", "as": "$brush"},
                 ],
-                "width": 630,
-                "height": 125,
+                **outcome_scale,
+                "width": 660,
+                "height": 130,
                 "xLabel": "Turn count (drag to brush)",
                 "yLabel": "Traces",
                 "yTickFormat": "d",
@@ -177,7 +184,7 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
         ],
     }
 
-    # 2. Focused interactive Axial Code bar chart
+    # 2. Focused Axial Code bar chart
     axial_counts_spec: dict[str, Any] = {
         "params": {"pick": {"select": "crossfilter"}},
         "plot": [
@@ -186,21 +193,22 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
                 "data": {"from": "trace_analysis"},
                 "x": {"count": None},
                 "y": "axial_code",
-                "fill": "#c41230",
+                "fill": "outcome",
                 "sort": {"y": "-x"},
             },
             {"select": "toggleY", "as": "$pick"},
-            {"select": "highlight", "by": "$pick"},
+            {"select": "highlight", "by": "$pick", "fillOpacity": 0.22},
         ],
+        **outcome_scale,
         "width": 440,
         "height": 185,
         "marginLeft": 135,
-        "xLabel": "Matched traces",
+        "xLabel": "Traces",
         "yLabel": None,
         "xTickFormat": "d",
     }
 
-    # 3. Interactive Open-Coding Saturation Curve with optional annotation rule
+    # 3. Open-Coding Saturation Curve
     sat_marks: list[dict[str, Any]] = [
         {
             "mark": "lineY",

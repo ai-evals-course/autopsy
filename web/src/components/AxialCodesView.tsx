@@ -6,9 +6,11 @@ import { SimpleChart } from "./SimpleChart";
 
 export function AxialCodesView({
   dataset,
+  totalTraces,
   onJumpToAxialFilter,
 }: {
   dataset: string;
+  totalTraces: number;
   onJumpToAxialFilter: (slug: string) => void;
 }) {
   const [items, setItems] = useState<AxialCodeItem[]>([]);
@@ -31,7 +33,7 @@ export function AxialCodesView({
     setBusy(true);
     try {
       await api.proposeAxialCodes(dataset);
-      setBanner("Agent proposed Axial Codes from active open codes and analyst notes.");
+      setBanner("Grouped your open codes into candidate axial codes below. Accept or merge them, then tag all traces.");
       await load();
     } finally {
       setBusy(false);
@@ -49,19 +51,19 @@ export function AxialCodesView({
     try {
       await api.mergeAxialCodes(dataset, selected);
       setSelected([]);
-      setBanner("Merged selected Axial Codes and remapped traces.");
+      setBanner("Merged selected axial codes and remapped tagged traces.");
       await load();
     } finally {
       setBusy(false);
     }
   };
 
-  const handleApplyQuail = async () => {
+  const handleTagAll = async () => {
     setBusy(true);
     try {
       const res = await api.applyAxialCodes(dataset);
       setBanner(
-        `Quail applied active Axial Codes across open codes + trace span/message windows (${res.links_written} trace assignments updated).`,
+        `Tagged all ${totalTraces} traces using the active axial code definitions (${res.links_written} trace tags written).`,
       );
       await load();
     } finally {
@@ -69,22 +71,35 @@ export function AxialCodesView({
     }
   };
 
+  const activeCount = items.filter((i) => i.status === "active").length;
+  const uniqueTaggedTraces = new Set(items.filter((i) => i.status === "active").flatMap((i) => i.trace_ids)).size;
+
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
-        <span className="muted" style={{ fontSize: 13 }}>
-          The <strong>Agent</strong> proposes axial codes from open codes + notes; <strong>Quail</strong>{" "}
-          applies accepted axial codes across all open codes + trace span/message windows.
+        <span className="mono muted" style={{ fontSize: 12.5 }}>
+          <strong style={{ color: "var(--ink-em)" }}>{activeCount} active axial codes</strong> ·{" "}
+          {uniqueTaggedTraces} / {totalTraces} traces tagged
         </span>
         <div style={{ flex: 1 }} />
-        <button className="btn btn-sm" disabled={busy} onClick={handlePropose}>
-          Propose with Agent
+        <button
+          className="btn btn-sm"
+          disabled={busy}
+          title="Reads your current open codes and suggests higher-level axial failure groups"
+          onClick={handlePropose}
+        >
+          Group open codes into axial codes
         </button>
         <button className="btn btn-sm" disabled={busy || selected.length < 2} onClick={handleMerge}>
-          Merge Selected ({selected.length})
+          Merge selected ({selected.length})
         </button>
-        <button className="btn btn-sm btn-primary" disabled={busy} onClick={handleApplyQuail}>
-          Apply with Quail
+        <button
+          className="btn btn-sm btn-primary"
+          disabled={busy}
+          title="Runs Quail over every trace using the active axial code definitions below"
+          onClick={handleTagAll}
+        >
+          Tag all {totalTraces} traces with active axial codes
         </button>
       </div>
 
@@ -123,9 +138,6 @@ export function AxialCodesView({
               </td>
               <td>
                 <div style={{ fontWeight: 600, color: "var(--ink-em)" }}>{item.name}</div>
-                <div className="mono soft" style={{ fontSize: 11 }}>
-                  proposed by {item.proposed_by}
-                </div>
               </td>
               <td style={{ fontSize: 13 }}>{item.definition}</td>
               <td className="mono muted" style={{ fontSize: 12 }}>
@@ -158,13 +170,34 @@ export function AxialCodesView({
 
       {charts["model-breakdown"]?.mosaic_spec ? (
         <div className="filter-box">
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
-            <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
-              Interactive Cross-Filtered Breakdown (UW IDL Mosaic)
-            </h3>
-            <span className="mono soft" style={{ fontSize: 11 }}>
-              click any bar or brush turn counts to cross-filter
-            </span>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10,
+              marginBottom: 10,
+            }}
+          >
+            <div>
+              <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
+                Breakdown by Axial Code, Model &amp; Turn Count
+              </h3>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Click any bar or drag across turn counts to cross-filter all three charts.
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 14, fontSize: 12 }} className="mono">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: "#c41230", display: "inline-block" }} />
+                fail
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: "#137a45", display: "inline-block" }} />
+                pass
+              </span>
+            </div>
           </div>
           <MosaicChart dataset={dataset} spec={charts["model-breakdown"].mosaic_spec} />
         </div>
@@ -176,14 +209,6 @@ export function AxialCodesView({
                 {charts["axial-counts"].title}
               </h3>
               <SimpleChart chart={charts["axial-counts"]} />
-            </div>
-          )}
-          {charts["model-breakdown"] && (
-            <div className="filter-box">
-              <h3 className="serif" style={{ margin: "0 0 10px", fontSize: 16 }}>
-                {charts["model-breakdown"].title}
-              </h3>
-              <SimpleChart chart={charts["model-breakdown"]} />
             </div>
           )}
         </div>

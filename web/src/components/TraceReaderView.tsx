@@ -49,7 +49,14 @@ export function TraceReaderView({
     setFocusTurn(initialFocusTurn ?? null);
     setComposingTurn(null);
     setNoteText("");
-    void load();
+    void (async () => {
+      try {
+        await api.recordTraceView(dataset, traceId);
+      } catch {
+        // non-fatal
+      }
+      await load();
+    })();
   }, [dataset, traceId, initialFocusTurn]);
 
   const handleSaveNote = async (turnNumber: number) => {
@@ -70,6 +77,11 @@ export function TraceReaderView({
     await load();
   };
 
+  const handleReviewCode = async (status: "accepted" | "dismissed") => {
+    await api.reviewOpenCodes(dataset, { trace_ids: [traceId], status });
+    await load();
+  };
+
   if (loadError) {
     return (
       <div className="callout">
@@ -87,7 +99,7 @@ export function TraceReaderView({
 
   return (
     <div>
-      {/* Clean single trace header bar */}
+      {/* Clean trace header */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         <button className="btn btn-sm btn-ghost" onClick={onBack}>
           &larr; All traces
@@ -97,20 +109,21 @@ export function TraceReaderView({
         </span>
         <span className="mono muted">
           {detail.task_id} · {detail.model} · {detail.outcome || "unknown"} · {detail.turn_count} turns ·{" "}
-          {(detail.duration_ms / 1000).toFixed(1)} s
+          {(detail.duration_ms / 1000).toFixed(1)} s · {detail.human_views} human · {detail.ai_review_count} AI
         </span>
-        {detail.open_code_state === "uncoded" ? (
+        {detail.review_status === "uncoded" ? (
           <span className="chip chip-warn chip-static">uncoded</span>
-        ) : detail.open_code_state === "no_issue" ? (
+        ) : detail.review_status === "no_issue" ? (
           <span className="chip chip-pass chip-static">no issue</span>
+        ) : detail.review_status === "accepted" ? (
+          <span className="chip chip-pass chip-static mono">✓ {detail.open_code || "accepted"}</span>
+        ) : detail.review_status === "stale" ? (
+          <span className="chip chip-warn chip-static mono">{detail.open_code} · stale</span>
         ) : (
-          <span className="chip chip-plum chip-static mono">{detail.open_code}</span>
+          <span className="chip chip-plum chip-static mono">{detail.open_code} · AI draft</span>
         )}
         <div style={{ flex: 1 }} />
-        <button
-          className="btn btn-sm btn-ghost"
-          onClick={() => setShowAllNotes((v) => !v)}
-        >
+        <button className="btn btn-sm btn-ghost" onClick={() => setShowAllNotes((v) => !v)}>
           Dataset notes ({allNotes.length})
         </button>
         {partner && (
@@ -146,7 +159,6 @@ export function TraceReaderView({
         </div>
       </div>
 
-      {/* Collapsible dataset-wide notes drawer when requested */}
       {showAllNotes && (
         <div className="filter-box" style={{ marginBottom: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -199,7 +211,6 @@ export function TraceReaderView({
         </div>
       )}
 
-      {/* Trace-level notes (if any were added without a turn number) */}
       {unanchoredNotes.length > 0 && (
         <div style={{ marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
           {unanchoredNotes.map((ann) => (
@@ -213,7 +224,7 @@ export function TraceReaderView({
         </div>
       )}
 
-      {/* Jupyter-notebook-style sequential turns with LEFT-margin in-situ open codes & notes */}
+      {/* Jupyter-notebook-style sequential turns with LEFT-margin notes & Accept/Dismiss on AI open codes */}
       <div>
         {detail.turns.map((turn) => {
           const turnNotes = detail.annotations.filter((a) => a.turn_number === turn.turn);
@@ -221,7 +232,6 @@ export function TraceReaderView({
 
           return (
             <div className="nb-row" key={turn.turn}>
-              {/* LEFT MARGIN GUTTER: Quail open code + analyst notes + hover "+ Note" trigger */}
               <div className="nb-gutter">
                 {turn.is_evidence && turn.evidence_label && (
                   <div className="nb-note-card quail-code">
@@ -233,6 +243,30 @@ export function TraceReaderView({
                         {turn.evidence_explanation}
                       </div>
                     )}
+                    <div style={{ display: "flex", gap: 6, marginTop: 7, alignItems: "center" }}>
+                      {detail.review_status === "accepted" ? (
+                        <span className="mono" style={{ fontSize: 11, color: "var(--pass)", fontWeight: 600 }}>
+                          ✓ Accepted
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            className="btn btn-sm"
+                            style={{ height: 22, padding: "0 7px", fontSize: 11 }}
+                            onClick={() => void handleReviewCode("accepted")}
+                          >
+                            Accept
+                          </button>
+                          <button
+                            className="btn btn-sm btn-ghost"
+                            style={{ height: 22, padding: "0 6px", fontSize: 11 }}
+                            onClick={() => void handleReviewCode("dismissed")}
+                          >
+                            Dismiss
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -303,7 +337,6 @@ export function TraceReaderView({
                 )}
               </div>
 
-              {/* MAIN NOTEBOOK CELL */}
               <div
                 className={[
                   "nb-cell",
@@ -313,11 +346,7 @@ export function TraceReaderView({
                   .filter(Boolean)
                   .join(" ")}
               >
-                <TurnBlock
-                  turn={turn}
-                  highlighted={false}
-                  showInlineEvidenceTag={false}
-                />
+                <TurnBlock turn={turn} highlighted={false} showInlineEvidenceTag={false} />
               </div>
             </div>
           );

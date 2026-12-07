@@ -100,3 +100,22 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     with pa_ipc.open_stream(mosaic_r.content) as reader:
         tbl = reader.read_all()
     assert tbl.num_rows >= 3
+
+    # Human view counter + open-code review (accept single + bulk accept by raw_code)
+    vw = client.post(f"/api/v1/datasets/swe-bench-qwen/traces/{qwen_id}/view")
+    assert vw.status_code == 200
+    assert vw.json()["human_views"] == 1
+
+    det_after = client.get(f"/d/swe-bench-qwen/traces/{qwen_id}.json").json()
+    assert det_after["human_views"] == 1
+    assert det_after["ai_review_count"] >= 1
+
+    bulk_acc = client.post(
+        "/api/v1/datasets/swe-bench-qwen/codes/review",
+        json={"raw_code": "blind_retry_loop", "status": "accepted"},
+    )
+    assert bulk_acc.status_code == 200
+    assert bulk_acc.json()["updated"] >= 1
+
+    acc_traces = client.get("/d/swe-bench-qwen/traces.json?review_status=accepted").json()
+    assert acc_traces["total_count"] >= bulk_acc.json()["updated"]

@@ -194,6 +194,15 @@ SAVED_QUERIES_SCHEMA = pa.schema(
     ]
 )
 
+TRACE_REVIEWS_SCHEMA = pa.schema(
+    [
+        pa.field("trace_id", pa.string()),
+        pa.field("human_views", pa.int32()),
+        pa.field("code_review_status", pa.string()),  # '' | 'ai_draft' | 'accepted' | 'dismissed'
+        pa.field("updated_at", pa.string()),
+    ]
+)
+
 
 # ---------------------------------------------------------------------------
 # API Request / Response Models
@@ -265,3 +274,9 @@ class AgentChatRequest(BaseModel):
     panel_path: str | None = None
     history: list[dict[str, Any]] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+
+
+class ReviewCodesRequest(BaseModel):
+    trace_ids: list[str] = Field(default_factory=list)
+    raw_code: str | None = None
+    status: Literal["accepted", "dismissed", "ai_draft"] = "accepted"

@@ -40,17 +40,40 @@ export const api = {
 
   listTraces: (
     dataset: string,
-    params: { outcome?: string; model?: string; axial_code?: string; open_code_state?: string; q?: string },
+    params: {
+      outcome?: string;
+      model?: string;
+      axial_code?: string;
+      open_code_state?: string;
+      review_status?: string;
+      q?: string;
+    },
   ) => {
     const sp = new URLSearchParams();
     if (params.outcome && params.outcome !== "all") sp.set("outcome", params.outcome);
     if (params.model && params.model !== "all") sp.set("model", params.model);
     if (params.axial_code && params.axial_code !== "all") sp.set("axial_code", params.axial_code);
     if (params.open_code_state && params.open_code_state !== "all") sp.set("open_code_state", params.open_code_state);
+    if (params.review_status && params.review_status !== "all") sp.set("review_status", params.review_status);
     if (params.q?.trim()) sp.set("q", params.q.trim());
     const qs = sp.toString();
     return req<TraceListResponse>(`/d/${dataset}/traces.json${qs ? `?${qs}` : ""}`);
   },
+
+  recordTraceView: (dataset: string, traceId: string) =>
+    req<{ trace_id: string; human_views: number }>(`/api/v1/datasets/${dataset}/traces/${traceId}/view`, {
+      method: "POST",
+    }),
+
+  reviewOpenCodes: (
+    dataset: string,
+    body: { trace_ids?: string[]; raw_code?: string; status: "accepted" | "dismissed" | "ai_draft" },
+  ) =>
+    req<{ updated: number; status: string }>(`/api/v1/datasets/${dataset}/codes/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trace_ids: body.trace_ids ?? [], raw_code: body.raw_code ?? null, status: body.status }),
+    }),
 
   getTrace: (dataset: string, traceId: string) => req<TraceDetail>(`/d/${dataset}/traces/${traceId}.json`),
 

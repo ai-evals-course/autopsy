@@ -29,6 +29,9 @@ export interface TraceListRow {
   open_code: string | null;
   open_code_pass: "latest" | "older" | null;
   open_code_explanation: string;
+  review_status: "accepted" | "ai_draft" | "stale" | "uncoded" | "no_issue";
+  human_views: number;
+  ai_review_count: number;
   evidence_turn: number | null;
   axial_codes: TraceAxialLink[];
   note_count: number;
@@ -42,6 +45,7 @@ export interface TraceListResponse {
     outcome: Array<{ value: string; count: number }>;
     model: Array<{ value: string; count: number }>;
     open_code_state: Array<{ value: string; count: number }>;
+    review_status: Array<{ value: string; count: number }>;
     axial_codes: Array<{ axial_code_id: string; slug: string; name: string; count: number }>;
     axial_none_count: number;
   };
@@ -93,6 +97,9 @@ export interface TraceDetail {
   open_code_state: "coded" | "uncoded" | "no_issue";
   open_code: string | null;
   open_code_pass: "latest" | "older" | null;
+  review_status: "accepted" | "ai_draft" | "stale" | "uncoded" | "no_issue";
+  human_views: number;
+  ai_review_count: number;
   evidence_turn: number | null;
   axial_codes: TraceAxialLink[];
   annotations: AnnotationItem[];

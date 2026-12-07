@@ -24,6 +24,7 @@ from quail_ea.schemas import (
     SPANS_SCHEMA,
     TRACE_AXIAL_CODES_SCHEMA,
     TRACE_COMPARISONS_SCHEMA,
+    TRACE_REVIEWS_SCHEMA,
     TRACES_SCHEMA,
 )
 
@@ -38,6 +39,7 @@ TABLE_SCHEMAS: dict[str, pa.Schema] = {
     "trace_axial_codes": TRACE_AXIAL_CODES_SCHEMA,
     "trace_comparisons": TRACE_COMPARISONS_SCHEMA,
     "saved_queries": SAVED_QUERIES_SCHEMA,
+    "trace_reviews": TRACE_REVIEWS_SCHEMA,
 }
 
 
@@ -208,6 +210,86 @@ class DatasetStore:
             counts[tid] = counts.get(tid, 0) + 1
         return counts
 
+    def _ai_review_counts_by_trace(self) -> dict[str, int]:
+        """Count distinct prompt versions / AI passes that have evaluated each trace."""
+        seen: dict[str, set[str]] = {}
+        for r in self.read_rows("codes"):
+            tid = r["trace_id"]
+            key = r.get("prompt_version_id") or r.get("run_id") or "default"
+            seen.setdefault(tid, set()).add(key)
+        return {tid: len(keys) for tid, keys in seen.items()}
+
+    def _reviews_by_trace(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for r in self.read_rows("trace_reviews"):
+            out[r["trace_id"]] = r
+        return out
+
+    async def record_human_view(self, trace_id: str) -> dict[str, Any]:
+        async with self._lock:
+            rows = self.read_rows("trace_reviews")
+            now = utc_now()
+            found = None
+            for r in rows:
+                if r["trace_id"] == trace_id:
+                    r["human_views"] = int(r.get("human_views") or 0) + 1
+                    r["updated_at"] = now
+                    found = r
+                    break
+            if found is None:
+                found = {
+                    "trace_id": trace_id,
+                    "human_views": 1,
+                    "code_review_status": "",
+                    "updated_at": now,
+                }
+                rows.append(found)
+            self._replace_table("trace_reviews", rows)
+            return found
+
+    async def review_open_codes(
+        self,
+        *,
+        trace_ids: list[str],
+        raw_code: str | None = None,
+        status: str = "accepted",
+    ) -> dict[str, Any]:
+        """Accept or dismiss AI-generated open codes for one or many traces (or by raw_code)."""
+        async with self._lock:
+            targets = set(trace_ids)
+            all_codes = self.read_rows("codes")
+            if raw_code:
+                for c in all_codes:
+                    if c.get("is_active", True) and c.get("raw_code") == raw_code:
+                        targets.add(c["trace_id"])
+
+            if not targets:
+                return {"updated": 0, "status": status}
+
+            now = utc_now()
+            if status == "dismissed":
+                # Deactivate the AI-generated open codes for dismissed traces so they become uncoded
+                for c in all_codes:
+                    if c["trace_id"] in targets and c.get("is_active", True):
+                        c["is_active"] = False
+                self._replace_table("codes", all_codes)
+
+            rev_rows = self.read_rows("trace_reviews")
+            by_tid = {r["trace_id"]: r for r in rev_rows}
+            for tid in targets:
+                if tid in by_tid:
+                    by_tid[tid]["code_review_status"] = "" if status == "dismissed" else status
+                    by_tid[tid]["updated_at"] = now
+                else:
+                    by_tid[tid] = {
+                        "trace_id": tid,
+                        "human_views": 0,
+                        "code_review_status": "" if status == "dismissed" else status,
+                        "updated_at": now,
+                    }
+            self._replace_table("trace_reviews", list(by_tid.values()))
+            return {"updated": len(targets), "status": status, "trace_ids": sorted(targets)}
+
     def query_traces(
         self,
         *,
@@ -215,6 +297,7 @@ class DatasetStore:
         model: str | None = None,
         axial_code: str | None = None,
         open_code_state: str | None = None,
+        review_status: str | None = None,
         q: str | None = None,
         sort: str = "ingested_at_desc",
         limit: int = 100,
@@ -224,6 +307,8 @@ class DatasetStore:
         codes_by_trace = self._active_codes_by_trace()
         axial_by_trace, active_axial = self._axial_by_trace()
         note_counts = self._annotation_counts_by_trace()
+        ai_review_counts = self._ai_review_counts_by_trace()
+        reviews_by_trace = self._reviews_by_trace()
         latest_pv_id = self._latest_prompt_version_id()
 
         # Optional Lance FTS narrowing when query string is given
@@ -281,6 +366,23 @@ class DatasetStore:
                 if seg.get("turn") in ev_turns:
                     seg["kind"] = "evidence"
 
+            rev = reviews_by_trace.get(tid) or {}
+            human_views = int(rev.get("human_views") or 0)
+            ai_passes = ai_review_counts.get(tid, 0)
+            n_notes = note_counts.get(tid, 0)
+            explicit_rev = rev.get("code_review_status") or ""
+
+            if oc_state == "uncoded":
+                r_status = "accepted" if n_notes > 0 else "uncoded"
+            elif oc_state == "no_issue":
+                r_status = "no_issue"
+            elif explicit_rev == "accepted" or n_notes > 0:
+                r_status = "accepted"
+            elif oc_pass == "older":
+                r_status = "stale"
+            else:
+                r_status = "ai_draft"
+
             enriched.append(
                 {
                     "trace_id": tid,
@@ -306,10 +408,13 @@ class DatasetStore:
                     "open_code": oc_val,
                     "open_code_pass": oc_pass,
                     "open_code_explanation": oc_expl,
+                    "review_status": r_status,
+                    "human_views": human_views,
+                    "ai_review_count": ai_passes,
                     "evidence_turn": ev_turn,
                     "evidence_quote": ev_quote,
                     "axial_codes": t_axials,
-                    "note_count": note_counts.get(tid, 0),
+                    "note_count": n_notes,
                     "started_at": t.get("started_at", ""),
                     "ingested_at": t.get("ingested_at", ""),
                 }
@@ -319,6 +424,13 @@ class DatasetStore:
         outcome_counts: dict[str, int] = {}
         model_counts: dict[str, int] = {}
         open_state_counts: dict[str, int] = {"coded": 0, "uncoded": 0, "no_issue": 0}
+        review_status_counts: dict[str, int] = {
+            "accepted": 0,
+            "ai_draft": 0,
+            "stale": 0,
+            "uncoded": 0,
+            "no_issue": 0,
+        }
         axial_counts: dict[str, int] = {a["slug"]: 0 for a in active_axial}
         axial_none_count = 0
 
@@ -329,6 +441,8 @@ class DatasetStore:
             model_counts[mdl] = model_counts.get(mdl, 0) + 1
             st = row["open_code_state"]
             open_state_counts[st] = open_state_counts.get(st, 0) + 1
+            rs = row["review_status"]
+            review_status_counts[rs] = review_status_counts.get(rs, 0) + 1
             if not row["axial_codes"]:
                 axial_none_count += 1
             else:
@@ -345,6 +459,8 @@ class DatasetStore:
             if model and model != "all" and row["model"] != model:
                 continue
             if open_code_state and open_code_state != "all" and row["open_code_state"] != open_code_state:
+                continue
+            if review_status and review_status != "all" and row["review_status"] != review_status:
                 continue
             if axial_code and axial_code != "all":
                 slugs = {a["slug"] for a in row["axial_codes"]}
@@ -375,6 +491,10 @@ class DatasetStore:
                 "open_code_state": [
                     {"value": k, "count": open_state_counts.get(k, 0)}
                     for k in ("coded", "uncoded", "no_issue")
+                ],
+                "review_status": [
+                    {"value": k, "count": review_status_counts.get(k, 0)}
+                    for k in ("accepted", "ai_draft", "stale", "uncoded", "no_issue")
                 ],
                 "axial_codes": [
                     {
@@ -488,6 +608,27 @@ class DatasetStore:
                         }
                     )
 
+        rev = self._reviews_by_trace().get(trace_id) or {}
+        human_views = int(rev.get("human_views") or 0)
+        ai_passes = self._ai_review_counts_by_trace().get(trace_id, 0)
+        oc_state = "uncoded" if code_row is None else (code_row.get("state") or "coded")
+        oc_pass = (
+            None
+            if code_row is None
+            else ("latest" if not latest_pv_id or code_row.get("prompt_version_id") == latest_pv_id else "older")
+        )
+        explicit_rev = rev.get("code_review_status") or ""
+        if oc_state == "uncoded":
+            r_status = "accepted" if annotations else "uncoded"
+        elif oc_state == "no_issue":
+            r_status = "no_issue"
+        elif explicit_rev == "accepted" or annotations:
+            r_status = "accepted"
+        elif oc_pass == "older":
+            r_status = "stale"
+        else:
+            r_status = "ai_draft"
+
         return {
             "trace_id": trace_id,
             "external_id": t.get("external_id", ""),
@@ -509,12 +650,13 @@ class DatasetStore:
             "summary": t.get("summary", ""),
             "metadata": json.loads(t.get("metadata_json") or "{}"),
             "span_timeline": timeline,
-            "open_code_state": "uncoded" if code_row is None else (code_row.get("state") or "coded"),
+            "open_code_state": oc_state,
             "open_code": None if code_row is None or code_row.get("state") != "coded" else code_row.get("raw_code"),
-            "open_code_pass": None
-            if code_row is None
-            else ("latest" if not latest_pv_id or code_row.get("prompt_version_id") == latest_pv_id else "older"),
+            "open_code_pass": oc_pass,
             "open_code_explanation": "" if code_row is None else (code_row.get("explanation") or ""),
+            "review_status": r_status,
+            "human_views": human_views,
+            "ai_review_count": ai_passes,
             "evidence_turn": None if code_row is None else (code_row.get("evidence_turn") or None),
             "axial_codes": t_axials,
             "annotations": annotations,

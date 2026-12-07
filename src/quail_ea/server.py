@@ -29,6 +29,7 @@ from quail_ea.schemas import (
     CreateAxialCodeRequest,
     CreateDatasetRequest,
     MergeAxialCodesRequest,
+    ReviewCodesRequest,
     SqlRequest,
     StartRunRequest,
     UpdateAnnotationRequest,
@@ -144,6 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         model: str | None = None,
         axial_code: str | None = None,
         open_code_state: str | None = None,
+        review_status: str | None = None,
         q: str | None = None,
         sort: str = "ingested_at_desc",
         limit: int = Query(default=100, ge=1, le=5000),
@@ -155,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             model=model,
             axial_code=axial_code,
             open_code_state=open_code_state,
+            review_status=review_status,
             q=q,
             sort=sort,
             limit=limit,
@@ -335,6 +338,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ds, raw_text, fmt=fmt, source_name="payload.jsonl", scrub_secrets=scrub_secrets
         )
         bus.publish(dataset, "traces_imported", res)
+        return res
+
+    @app.post("/api/v1/datasets/{dataset}/traces/{trace_id}/view")
+    async def record_trace_view(dataset: str, trace_id: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        return await ds.record_human_view(trace_id)
+
+    @app.post("/api/v1/datasets/{dataset}/codes/review")
+    async def review_open_codes(dataset: str, body: ReviewCodesRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        res = await ds.review_open_codes(
+            trace_ids=body.trace_ids, raw_code=body.raw_code, status=body.status
+        )
+        bus.publish(dataset, "codes_reviewed", res)
         return res
 
     @app.post("/api/v1/datasets/{dataset}/annotations")

@@ -21,10 +21,10 @@ export default function App() {
   // Filters
   const [outcome, setOutcome] = useState("all");
   const [axialCode, setAxialCode] = useState("all");
-  const [openCodeState, setOpenCodeState] = useState("all");
+  const [reviewStatus, setReviewStatus] = useState("all");
   const [model, setModel] = useState("all");
   const [search, setSearch] = useState("");
-  const [selectedCompare, setSelectedCompare] = useState<string[]>([]);
+  const [selectedRows, setSelectedRows] = useState<string[]>([]);
 
   // Data
   const [traceData, setTraceData] = useState<TraceListResponse | null>(null);
@@ -45,7 +45,7 @@ export default function App() {
 
   const loadTraces = async () => {
     const [tr, oc] = await Promise.all([
-      api.listTraces(dataset, { outcome, model, axial_code: axialCode, open_code_state: openCodeState, q: search }),
+      api.listTraces(dataset, { outcome, model, axial_code: axialCode, review_status: reviewStatus, q: search }),
       api.listOpenCodes(dataset),
     ]);
     setTraceData(tr);
@@ -58,7 +58,7 @@ export default function App() {
 
   useEffect(() => {
     void loadTraces();
-  }, [dataset, outcome, model, axialCode, openCodeState, search, refreshTick]);
+  }, [dataset, outcome, model, axialCode, reviewStatus, search, refreshTick]);
 
   // Live SSE stream subscription
   useEffect(() => {
@@ -91,6 +91,7 @@ export default function App() {
       setRefreshTick((t) => t + 1);
     });
     es.addEventListener("axial_applied", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("codes_reviewed", () => setRefreshTick((t) => t + 1));
     es.addEventListener("traces_imported", () => setRefreshTick((t) => t + 1));
     return () => es.close();
   }, [dataset]);
@@ -115,6 +116,17 @@ export default function App() {
       setLiveStatus(`error: ${err instanceof Error ? err.message : String(err)}`);
       setCodingBusy(false);
     }
+  };
+
+  const handleBulkAccept = async (traceIds: string[]) => {
+    await api.reviewOpenCodes(dataset, { trace_ids: traceIds, status: "accepted" });
+    setSelectedRows([]);
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleAcceptOpenCodeGroup = async (rawCode: string) => {
+    await api.reviewOpenCodes(dataset, { raw_code: rawCode, status: "accepted" });
+    setRefreshTick((t) => t + 1);
   };
 
   const activeUrl = comparePair
@@ -216,24 +228,27 @@ export default function App() {
               setOutcome={setOutcome}
               axialCode={axialCode}
               setAxialCode={setAxialCode}
-              openCodeState={openCodeState}
-              setOpenCodeState={setOpenCodeState}
+              reviewStatus={reviewStatus}
+              setReviewStatus={setReviewStatus}
               model={model}
               setModel={setModel}
               search={search}
               setSearch={setSearch}
-              selectedCompare={selectedCompare}
-              onToggleCompare={(id, checked) =>
-                setSelectedCompare((prev) =>
-                  checked ? [...prev.filter((x) => x !== id), id].slice(-2) : prev.filter((x) => x !== id),
+              selectedRows={selectedRows}
+              onToggleRow={(id, checked) =>
+                setSelectedRows((prev) =>
+                  checked ? [...prev.filter((x) => x !== id), id] : prev.filter((x) => x !== id),
                 )
               }
+              onClearSelection={() => setSelectedRows([])}
+              onBulkAccept={(ids) => void handleBulkAccept(ids)}
               onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
               onStartCompare={(l, r) => setComparePair([l, r])}
             />
           ) : tab === "axial-codes" ? (
             <AxialCodesView
               dataset={dataset}
+              totalTraces={traceData?.total_dataset_traces ?? 0}
               onJumpToAxialFilter={(slug) => {
                 setAxialCode(slug);
                 setTab("traces");
@@ -277,23 +292,29 @@ export default function App() {
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      gap: 6,
                       padding: "6px 8px",
                       border: "1px solid var(--border)",
                       borderRadius: 4,
                       background: "var(--surface)",
                     }}
                   >
-                    <span className="mono" style={{ fontSize: 12 }}>
-                      {oc.raw_code}
-                    </span>
                     <button
-                      className="btn btn-sm btn-ghost mono"
+                      className="btn-ghost mono"
+                      style={{ padding: 0, border: 0, fontSize: 12, cursor: "pointer", color: "var(--ink-em)" }}
                       onClick={() => {
                         setOpenTraceId(oc.sample_trace_id);
                         setFocusTurn(oc.sample_turn ?? null);
                       }}
                     >
-                      {oc.count} &rarr;
+                      {oc.raw_code} ({oc.count})
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      style={{ height: 22, padding: "0 7px", fontSize: 11 }}
+                      onClick={() => void handleAcceptOpenCodeGroup(oc.raw_code)}
+                    >
+                      Accept all
                     </button>
                   </div>
                 ))}

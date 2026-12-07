@@ -1,6 +1,14 @@
 import type { TraceListResponse } from "../types";
 import { TurnSparkline } from "./TurnSparkline";
 
+const REVIEW_LABELS: Record<string, string> = {
+  accepted: "accepted",
+  ai_draft: "AI draft",
+  stale: "stale",
+  uncoded: "uncoded",
+  no_issue: "no issue",
+};
+
 export function TracesView({
   dataset,
   data,
@@ -8,14 +16,16 @@ export function TracesView({
   setOutcome,
   axialCode,
   setAxialCode,
-  openCodeState,
-  setOpenCodeState,
+  reviewStatus,
+  setReviewStatus,
   model,
   setModel,
   search,
   setSearch,
-  selectedCompare,
-  onToggleCompare,
+  selectedRows,
+  onToggleRow,
+  onClearSelection,
+  onBulkAccept,
   onOpenTrace,
   onStartCompare,
 }: {
@@ -25,14 +35,16 @@ export function TracesView({
   setOutcome: (v: string) => void;
   axialCode: string;
   setAxialCode: (v: string) => void;
-  openCodeState: string;
-  setOpenCodeState: (v: string) => void;
+  reviewStatus: string;
+  setReviewStatus: (v: string) => void;
   model: string;
   setModel: (v: string) => void;
   search: string;
   setSearch: (v: string) => void;
-  selectedCompare: string[];
-  onToggleCompare: (id: string, checked: boolean) => void;
+  selectedRows: string[];
+  onToggleRow: (id: string, checked: boolean) => void;
+  onClearSelection: () => void;
+  onBulkAccept: (traceIds: string[]) => void;
   onOpenTrace: (id: string, focusTurn?: number) => void;
   onStartCompare: (left: string, right: string) => void;
 }) {
@@ -41,44 +53,83 @@ export function TracesView({
   const qs = new URLSearchParams();
   if (outcome !== "all") qs.set("outcome", outcome);
   if (axialCode !== "all") qs.set("axial_code", axialCode);
-  if (openCodeState !== "all") qs.set("open_code_state", openCodeState);
+  if (reviewStatus !== "all") qs.set("review_status", reviewStatus);
   if (model !== "all") qs.set("model", model);
   if (search.trim()) qs.set("q", search.trim());
   const suffixQs = qs.toString() ? `?${qs.toString()}` : "";
 
+  const rCounts = Object.fromEntries((data.filters.review_status || []).map((x) => [x.value, x.count]));
+
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+      {/* Clear review progress strip */}
+      <div
+        className="mono muted"
+        style={{
+          display: "flex",
+          gap: 14,
+          flexWrap: "wrap",
+          fontSize: 12,
+          marginBottom: 12,
+          padding: "7px 12px",
+          background: "var(--subtle)",
+          border: "1px solid var(--border)",
+          borderRadius: 5,
+        }}
+      >
+        <strong style={{ color: "var(--ink-em)" }}>{data.total_dataset_traces} traces</strong>
+        <span style={{ color: "var(--pass)" }}>{rCounts.accepted ?? 0} accepted</span>
+        <span style={{ color: "var(--plum)" }}>{rCounts.ai_draft ?? 0} AI draft</span>
+        <span style={{ color: "var(--warn)" }}>{rCounts.stale ?? 0} stale (older pass)</span>
+        <span>{rCounts.uncoded ?? 0} uncoded</span>
+        <span className="soft">{rCounts.no_issue ?? 0} no issue</span>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search traces (Lance Tantivy FTS)…"
-          style={{ width: 260 }}
+          placeholder="Search traces…"
+          style={{ width: 240 }}
         />
         <span className="muted mono" style={{ fontSize: 12 }}>
-          {data.total_count} of {data.total_dataset_traces} traces
+          showing {data.total_count}
         </span>
+        {selectedRows.length > 0 && (
+          <>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => onBulkAccept(selectedRows)}
+            >
+              Accept open codes ({selectedRows.length})
+            </button>
+            {selectedRows.length === 2 && (
+              <button
+                className="btn btn-sm"
+                onClick={() => onStartCompare(selectedRows[0], selectedRows[1])}
+              >
+                Compare (2)
+              </button>
+            )}
+            <button className="btn btn-sm btn-ghost" onClick={onClearSelection}>
+              Clear
+            </button>
+          </>
+        )}
         <div style={{ flex: 1 }} />
-        <a className="btn btn-sm mono" href={`/d/${dataset}/traces.json${suffixQs}`} target="_blank" rel="noreferrer">
+        <a className="btn btn-sm btn-ghost mono" href={`/d/${dataset}/traces.json${suffixQs}`} target="_blank" rel="noreferrer">
           .json
         </a>
-        <a className="btn btn-sm mono" href={`/d/${dataset}/traces.csv${suffixQs}`} target="_blank" rel="noreferrer">
+        <a className="btn btn-sm btn-ghost mono" href={`/d/${dataset}/traces.csv${suffixQs}`} target="_blank" rel="noreferrer">
           .csv
         </a>
-        <a className="btn btn-sm mono" href={`/d/${dataset}/traces.parquet${suffixQs}`} target="_blank" rel="noreferrer">
+        <a className="btn btn-sm btn-ghost mono" href={`/d/${dataset}/traces.parquet${suffixQs}`} target="_blank" rel="noreferrer">
           .parquet
         </a>
-        <button
-          className="btn btn-sm btn-primary"
-          disabled={selectedCompare.length !== 2}
-          onClick={() => onStartCompare(selectedCompare[0], selectedCompare[1])}
-        >
-          Compare ({selectedCompare.length}/2)
-        </button>
       </div>
 
-      {/* Filters: Outcome · Axial Codes · Open Code · Model */}
+      {/* Filters: Outcome · Axial Codes · Coding Status · Model */}
       <div className="filter-grid">
         <div className="filter-box">
           <div className="filter-label">Outcome</div>
@@ -117,27 +168,27 @@ export function TracesView({
               className={`chip ${axialCode === "none" ? "active" : ""}`}
               onClick={() => setAxialCode(axialCode === "none" ? "all" : "none")}
             >
-              none ({data.filters.axial_none_count})
+              untagged ({data.filters.axial_none_count})
             </button>
           </div>
         </div>
 
         <div className="filter-box">
-          <div className="filter-label">Open Code</div>
+          <div className="filter-label">Coding Status</div>
           <div className="chip-row">
             <button
-              className={`chip ${openCodeState === "all" ? "active" : ""}`}
-              onClick={() => setOpenCodeState("all")}
+              className={`chip ${reviewStatus === "all" ? "active" : ""}`}
+              onClick={() => setReviewStatus("all")}
             >
               all
             </button>
-            {data.filters.open_code_state.map((st) => (
+            {(data.filters.review_status || []).map((st) => (
               <button
                 key={st.value}
-                className={`chip ${openCodeState === st.value ? "active" : ""}`}
-                onClick={() => setOpenCodeState(openCodeState === st.value ? "all" : st.value)}
+                className={`chip ${reviewStatus === st.value ? "active" : ""}`}
+                onClick={() => setReviewStatus(reviewStatus === st.value ? "all" : st.value)}
               >
-                {st.value === "coded" ? "has code" : st.value === "no_issue" ? "no issue" : "uncoded"} ({st.count})
+                {REVIEW_LABELS[st.value] || st.value} ({st.count})
               </button>
             ))}
           </div>
@@ -166,8 +217,9 @@ export function TracesView({
         <thead>
           <tr>
             <th style={{ width: 32 }}></th>
-            <th>Trace &amp; Turns (click any bar · red = non-zero exit · purple = code anchor)</th>
-            <th>Open Code</th>
+            <th>Trace &amp; Turns (red = non-zero exit · purple = code anchor)</th>
+            <th>Open Code &amp; Status</th>
+            <th>Reviews</th>
             <th>Axial Codes</th>
             <th style={{ textAlign: "right" }}></th>
           </tr>
@@ -175,13 +227,13 @@ export function TracesView({
         <tbody>
           {data.rows.length === 0 && (
             <tr>
-              <td colSpan={5} className="muted" style={{ textAlign: "center", padding: 24 }}>
+              <td colSpan={6} className="muted" style={{ textAlign: "center", padding: 24 }}>
                 No traces match the active filters.
               </td>
             </tr>
           )}
           {data.rows.map((row) => {
-            const checked = selectedCompare.includes(row.trace_id);
+            const checked = selectedRows.includes(row.trace_id);
             const dotColor =
               row.outcome === "fail" ? "#c41230" : row.outcome === "pass" ? "#137a45" : "#8a8787";
             return (
@@ -190,7 +242,7 @@ export function TracesView({
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={(e) => onToggleCompare(row.trace_id, e.target.checked)}
+                    onChange={(e) => onToggleRow(row.trace_id, e.target.checked)}
                   />
                 </td>
                 <td>
@@ -205,11 +257,6 @@ export function TracesView({
                     </button>
                     {row.task_id && <span className="mono muted">{row.task_id}</span>}
                     <span className="mono soft">· {row.model}</span>
-                    {row.evidence_turn ? (
-                      <span className="mono" style={{ fontSize: 11.5, color: "var(--plum)" }}>
-                        · evidence at T{row.evidence_turn}
-                      </span>
-                    ) : null}
                     {row.note_count > 0 && (
                       <span className="mono soft" style={{ fontSize: 11.5 }}>
                         · {row.note_count} note{row.note_count > 1 ? "s" : ""}
@@ -223,24 +270,44 @@ export function TracesView({
                   />
                 </td>
                 <td>
-                  {row.open_code_state === "uncoded" ? (
-                    <span className="chip chip-warn chip-static">uncoded (queued)</span>
-                  ) : row.open_code_state === "no_issue" ? (
+                  {row.review_status === "uncoded" ? (
+                    <span className="chip chip-warn chip-static">uncoded</span>
+                  ) : row.review_status === "no_issue" ? (
                     <span className="muted mono" style={{ fontSize: 12 }}>
                       no issue
                     </span>
-                  ) : (
-                    <div>
+                  ) : row.review_status === "accepted" ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <span className="mono" style={{ fontSize: 12, fontWeight: 500, color: "var(--pass)" }}>
+                        ✓ {row.open_code || "human noted"}
+                      </span>
+                      <span className="soft mono" style={{ fontSize: 10.5 }}>
+                        accepted
+                      </span>
+                    </div>
+                  ) : row.review_status === "stale" ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                       <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
                         {row.open_code}
                       </span>
-                      {row.open_code_pass === "older" && (
-                        <div className="soft mono" style={{ fontSize: 11 }}>
-                          older pass (queued refresh)
-                        </div>
-                      )}
+                      <span className="chip chip-warn chip-static" style={{ width: "fit-content", fontSize: 10.5 }}>
+                        AI draft · stale
+                      </span>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
+                        {row.open_code}
+                      </span>
+                      <span className="chip chip-plum chip-static" style={{ width: "fit-content", fontSize: 10.5 }}>
+                        AI draft
+                      </span>
                     </div>
                   )}
+                </td>
+                <td className="mono muted" style={{ fontSize: 11.5, whiteSpace: "nowrap" }}>
+                  <div>{row.human_views} human</div>
+                  <div>{row.ai_review_count} AI pass{row.ai_review_count === 1 ? "" : "es"}</div>
                 </td>
                 <td>
                   <div className="chip-row">
