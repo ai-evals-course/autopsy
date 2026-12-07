@@ -242,7 +242,7 @@ class ClaudeCodeAgentRunner:
             + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
             "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). "
             "SQL rule: always answer with deterministic DataFusion SQL, metadata filters, spans, "
-            "JSON functions, and REGEXP_CONTAINS first (0 GPU). When AI functions are needed, "
+            "JSON functions, and regex (`~*` / `~` for substring matches) first (0 GPU). When AI functions are needed, "
             "pre-filter with plain SQL/regex first, choose the cheapest AI function "
             "(AI.IF -> AI.CLASSIFY -> AI.SCORE -> AI.EXTRACT -> AI.MAP), fuse multiple AI calls "
             "over the same document column in one SELECT for KV reuse, and check behavior_traces "

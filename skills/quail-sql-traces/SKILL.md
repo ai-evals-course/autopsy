@@ -12,7 +12,7 @@ Push every deterministic filter into plain SQL before invoking any `AI.*` functi
 Answer structural and lexical questions without any `AI.*` call whenever possible:
 
 - **Metadata and outcome filters:** `outcome = 'fail'`, `model`, `task_id`, `turn_count`, `tool_error_count`, `total_tokens`, `duration_ms`, `reward`.
-- **Regex search:** Use `REGEXP_CONTAINS(col, pattern)` for substring regex matches (matches anywhere in the string). Avoid `REGEXP_LIKE` for substring checks because Snowflake syntax (Quail's default) anchors `REGEXP_LIKE` to the whole string. Use `ILIKE '%term%'` or `STRPOS(col, 'term') > 0` for plain literal search.
+- **Regex search:** Use `col ~ 'pattern'` (case-sensitive) or `col ~* 'pattern'` (case-insensitive) for substring regex matches — both work identically in plain DataFusion and Quail and push down below `ModelRegionExec`. Avoid `REGEXP_CONTAINS` and `REGEXP_LIKE` for unanchored substring checks because Quail's default Snowflake dialect anchors them to the entire string unless wrapped in `.*...*`. Use `ILIKE '%term%'` or `STRPOS(col, 'term') > 0` for plain literal search.
 - **Span-level structural queries:** Query `spans` directly (`kind = 'tool_call'`, `kind = 'tool_result'`, `name`, `exit_code != 0`, `turn`) with `GROUP BY` or window functions (`LAG`, `ROW_NUMBER`) to detect repeated failing commands, exit-code spikes, or tool loops with zero model calls.
 - **JSON fields:** Extract fields from `metrics_json`, `attributes_json`, or structured `AI.MAP` JSON replies with `json_get_str(col, 'key')`, `json_get_int`, `json_get_float`, `json_get_bool`, `json_length`, or `col ->> 'key'`.
 
@@ -24,7 +24,7 @@ FROM traces t
 JOIN spans s ON t.trace_id = s.trace_id
 WHERE t.outcome = 'fail'
   AND s.kind = 'tool_result'
-  AND (s.exit_code != 0 OR REGEXP_CONTAINS(s.content, '(Traceback|ImportError|AssertionError|FAILED)'))
+  AND (s.exit_code != 0 OR s.content ~* '(traceback|importerror|assertionerror|failed)')
 GROUP BY t.trace_id, t.model, t.task_id
 HAVING COUNT(*) >= 3
 ORDER BY failing_calls DESC;
@@ -48,7 +48,7 @@ Good (regex + metadata narrow the candidate set on CPU first, then Quail judges 
 SELECT t.trace_id, t.model, t.task_id
 FROM behavior_traces t
 WHERE t.outcome = 'fail'
-  AND REGEXP_CONTAINS(t.behavior_text, '(pytest|unittest|skip|xfail|assert|test_)')
+  AND t.behavior_text ~* '(pytest|unittest|skip|xfail|assert|test_)'
   AND AI.IF(
         PROMPT('Did the agent skip, delete, or weaken a test assertion instead of fixing the root cause? {0}', t.behavior_text),
         {'selectivity': 0.25}
