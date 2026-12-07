@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fake_quail import FakeQuailExecutor
 
 from autopsy.agent import propose_axial_codes_with_agent
 from autopsy.config import Settings
@@ -12,6 +13,7 @@ from autopsy.demo_data import seed_demo_dataset
 from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
 from autopsy.quail_exec import (
     QuailExecutor,
+    QuailUnavailableError,
     normalize_axial_apply_row,
     normalize_divergence_row,
     normalize_open_code_row,
@@ -57,7 +59,7 @@ async def test_open_coding_uncoded_first_and_axial_flow(tmp_path: Path) -> None:
     await seed_demo_dataset(store)
 
     bus = EventBus()
-    loop = ErrorAnalysisLoop(cfg, QuailExecutor(cfg), bus)
+    loop = ErrorAnalysisLoop(cfg, FakeQuailExecutor(cfg), bus)
 
     # Start uncoded_first run: should code all 12 uncoded traces
     run = await loop.start_open_coding_run(store, mode="uncoded_first", await_completion=True)
@@ -92,10 +94,22 @@ async def test_structural_and_semantic_divergence(tmp_path: Path) -> None:
     # Turns 1..4 match identically, Turn 5 diverges
     assert compute_structural_divergence(left, right) == 5
 
-    loop = ErrorAnalysisLoop(cfg, QuailExecutor(cfg), EventBus())
+    loop = ErrorAnalysisLoop(cfg, FakeQuailExecutor(cfg), EventBus())
     res = await loop.run_semantic_divergence(store, left_id=left_id, right_id=right_id)
     assert len(res["comparisons"]) == 1
     assert "Turn 5" in res["comparisons"][0]["divergence_summary"]
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_quail_raises_unavailable_instead_of_simulating(tmp_path: Path) -> None:
+    cfg = Settings(storage_uri=str(tmp_path), quail_endpoint=None)
+    store = DatasetStore("no-gpu", str(tmp_path / "no-gpu"))
+    await seed_demo_dataset(store)
+    exec_real = QuailExecutor(cfg)
+    if exec_real.backend_mode == "unconfigured":
+        loop = ErrorAnalysisLoop(cfg, exec_real, EventBus())
+        with pytest.raises(QuailUnavailableError):
+            await loop.start_open_coding_run(store, mode="uncoded_first", await_completion=True)
 
 
 def test_real_quail_ai_sql_result_normalization() -> None:

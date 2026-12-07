@@ -55,7 +55,7 @@ export default function App() {
   const [showRunSql, setShowRunSql] = useState(false);
   const [stoppingRun, setStoppingRun] = useState(false);
   const [health, setHealth] = useState<{
-    backend: "quail-local" | "quail-flight" | "quail-modal-http" | "local-sim";
+    backend: "quail-local" | "quail-flight" | "quail-modal-http" | "unconfigured";
     quail_endpoint: string;
     quail_model: string;
     quail_device: string;
@@ -383,19 +383,19 @@ export default function App() {
           <span
             className="pill"
             title={
-              health.backend === "local-sim"
-                ? "Running deterministic CPU dev simulator. Pass --quail-endpoint grpc://... or https://...modal.run to run real Quail AI-SQL on GPU."
-                : `Connected to real Quail GPU (${health.backend}): ${health.quail_endpoint}`
+              health.backend === "unconfigured"
+                ? "No Quail GPU backend connected. Run on a CUDA GPU host or pass --quail-endpoint grpc://... or https://...modal.run to run Quail AI-SQL."
+                : `Connected to Quail GPU (${health.backend}): ${health.quail_endpoint || health.quail_device}`
             }
             style={{
-              background: health.backend === "local-sim" ? "#fef3c7" : "#dcfce7",
-              color: health.backend === "local-sim" ? "#92400e" : "#166534",
-              borderColor: health.backend === "local-sim" ? "#fde68a" : "#bbf7d0",
+              background: health.backend === "unconfigured" ? "#fef3c7" : "#dcfce7",
+              color: health.backend === "unconfigured" ? "#92400e" : "#166534",
+              borderColor: health.backend === "unconfigured" ? "#fde68a" : "#bbf7d0",
               fontSize: 11,
             }}
           >
-            {health.backend === "local-sim"
-              ? "CPU sim (no Quail GPU)"
+            {health.backend === "unconfigured"
+              ? "No Quail GPU connected"
               : `Quail GPU · ${health.quail_model}`}
           </span>
         )}

@@ -20,7 +20,7 @@ The demo downloads 60 graded traces (3 models across 20 shared tasks) from [`int
 
 ## Run Quail on a GPU
 
-On a CUDA GPU machine (H100, B200, RTX PRO 6000, or L40S), `autopsy` opens a local in-process `quail.Session` automatically with no extra flags. On a CPU laptop, `autopsy` uses a deterministic simulator until you pass `--quail-endpoint` for a remote Quail GPU server. Connecting a GPU runs real Quail AI functions (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) for open coding (assigning free-form failure labels to traces), axial coding (grouping open codes into reusable failure categories), and pairwise trace divergence.
+On a CUDA GPU machine (H100, B200, RTX PRO 6000, or L40S), `autopsy` opens a local in-process `quail.Session` automatically with no extra flags. On a CPU laptop, pass `--quail-endpoint` to connect a remote Quail GPU server (AI-SQL queries require a connected Quail GPU, while trace browsing, margin notes, DataFusion SQL, and Mosaic charts run locally on CPU). Quail runs real AI functions (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) for open coding (assigning free-form failure labels to traces), axial coding (grouping open codes into reusable failure categories), and pairwise trace divergence.
 
 ### Option 1: Modal H100 Worker
 

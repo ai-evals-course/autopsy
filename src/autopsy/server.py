@@ -26,7 +26,7 @@ from autopsy.demo_data import seed_demo_dataset
 from autopsy.importers import import_text_into_store, import_zip_bytes_into_store
 from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
 from autopsy.mosaic import MosaicDuckDBPool
-from autopsy.quail_exec import QuailExecutor, is_ai_sql
+from autopsy.quail_exec import QuailExecutor, QuailUnavailableError, is_ai_sql
 from autopsy.schemas import (
     AgentChatRequest,
     CreateAnnotationRequest,
@@ -122,6 +122,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(QuailUnavailableError)
+    async def quail_unavailable_handler(_request: Request, exc: QuailUnavailableError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:

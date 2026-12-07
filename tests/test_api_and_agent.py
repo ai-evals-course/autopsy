@@ -123,3 +123,9 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
 
     acc_traces = client.get("/d/swe-bench-qwen/traces.json?review_status=accepted").json()
     assert acc_traces["total_count"] >= bulk_acc.json()["updated"]
+
+    # Without a Quail GPU backend connected, starting an AI-SQL run returns HTTP 503 (never simulates)
+    if client.get("/api/health").json()["backend"] == "unconfigured":
+        no_gpu = client.post("/api/v1/datasets/swe-bench-qwen/runs", json={"run_type": "open_code_uncoded"})
+        assert no_gpu.status_code == 503
+        assert "No Quail GPU backend" in no_gpu.json()["detail"]

@@ -291,6 +291,7 @@ class ErrorAnalysisLoop:
         await store.upsert_run(run_row)
         if dry_run:
             return run_row
+        self.executor.require_available()
 
         async def _execute() -> None:
             completed = 0
@@ -429,6 +430,7 @@ class ErrorAnalysisLoop:
 
     async def apply_axial_codes_with_quail(self, store: DatasetStore) -> dict[str, Any]:
         """Run Quail over all traces' open codes + evidence span/message windows."""
+        self.executor.require_available()
         axial_codes = store.list_axial_codes()
         active = [a for a in axial_codes if a["status"] == "active"]
         sql = self.compiler.compile_axial_apply(active)
@@ -571,6 +573,7 @@ class ErrorAnalysisLoop:
         right_id: str | None = None,
     ) -> dict[str, Any]:
         """Run Quail AI.MAP semantic divergence on one pair or all fail/pass task_id pairs."""
+        self.executor.require_available()
         sql = self.compiler.compile_semantic_divergence()
         pairs: list[dict[str, Any]] = []
 

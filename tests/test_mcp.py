@@ -6,9 +6,12 @@ import json
 from pathlib import Path
 
 import pytest
+from fake_quail import FakeQuailExecutor
 
 from autopsy import mcp_server
+from autopsy.config import Settings
 from autopsy.demo_data import seed_demo_dataset
+from autopsy.loop import ErrorAnalysisLoop, EventBus
 from autopsy.store import StoreRegistry
 
 
@@ -23,8 +26,10 @@ def test_claude_plugin_manifest_valid() -> None:
 
 @pytest.mark.asyncio
 async def test_mcp_tools_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = Settings(storage_uri=str(tmp_path))
     reg = StoreRegistry(str(tmp_path))
     monkeypatch.setattr(mcp_server, "_registry", reg)
+    monkeypatch.setattr(mcp_server, "_loop", ErrorAnalysisLoop(cfg, FakeQuailExecutor(cfg), EventBus()))
     ds = reg.create_dataset("mcp-demo")
     await seed_demo_dataset(ds)
 

@@ -41,7 +41,10 @@ def serve(
 
     console.print(f"[bold red]autopsy[/bold red] serving on http://{host}:{port}")
     console.print(f"  LanceDB storage : {cfg.storage_uri}")
-    console.print(f"  Quail execution : {cfg.quail_endpoint or 'local-sim (set --quail-endpoint for GPU)'} ({cfg.quail_model})")
+    console.print(
+        f"  Quail execution : {cfg.quail_endpoint or 'local GPU auto-detect (set --quail-endpoint on CPU hosts)'} "
+        f"({cfg.quail_model})"
+    )
 
     fastapi_app = create_app(cfg)
     uvicorn.run(fastapi_app, host=host, port=port, log_level="info")

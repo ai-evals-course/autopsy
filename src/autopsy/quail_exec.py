@@ -1,4 +1,4 @@
-"""Quail AI-SQL execution bridge: pure-Python Arrow Flight (gRPC) + Modal HTTP + CPU dev fallback."""
+"""Quail AI-SQL execution bridge: local GPU Session, Arrow Flight gRPC, and Modal HTTPS."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
@@ -22,6 +23,10 @@ AI_FUNC_PATTERN = re.compile(
     r"|\bAI_(FILTER|SCORE|CLASSIFY|EXTRACT|EXTRACT_SPAN|MAP)\b",
     re.IGNORECASE,
 )
+
+
+class QuailUnavailableError(RuntimeError):
+    """Raised when an AI-SQL query is executed without a connected Quail GPU backend."""
 
 
 def is_ai_sql(sql: str) -> bool:
@@ -41,7 +46,6 @@ def parse_ai_open_code_text(text: str, default_turn: int = 0) -> tuple[str, int,
     if not raw:
         return ("", default_turn, "")
 
-    # Preferred structured format: <snake_case_code> | turn <N> | <1-sentence root cause>
     if "|" in raw:
         parts = [p.strip() for p in raw.split("|", 2)]
         slug = re.sub(r"[^a-z0-9_]+", "_", parts[0].lower()).strip("_")[:64]
@@ -57,7 +61,6 @@ def parse_ai_open_code_text(text: str, default_turn: int = 0) -> tuple[str, int,
             explanation = parts[2]
         return (slug or "unspecified_issue", turn, explanation)
 
-    # Fallback format: <snake_case_code>: <explanation>
     if ":" in raw:
         left, right = raw.split(":", 1)
         slug = re.sub(r"[^a-z0-9_]+", "_", left.lower()).strip("_")[:64]
@@ -153,7 +156,6 @@ def normalize_axial_apply_row(
         col = f"ax_{ac['slug']}"
         val = row.get(col)
         if val is None:
-            # Handle case-insensitive SQL column names
             for k, v in row.items():
                 if k.lower() == col.lower():
                     val = v
@@ -205,10 +207,7 @@ class ExplainSummary:
 
 
 class QuailFlightClient:
-    """Pure-Python Arrow Flight gRPC client matching `fsdatalab/quail`'s `quail/remote/client.py`.
-
-    Requires only `pyarrow.flight` (no local CUDA or `quail-engine` package needed on macOS/laptops).
-    """
+    """Pure-Python Arrow Flight gRPC client matching `fsdatalab/quail`'s `quail/remote/client.py`."""
 
     def __init__(self, endpoint: str, token: str | None = None) -> None:
         import pyarrow.flight as flight
@@ -271,7 +270,7 @@ class QuailExecutor:
     - `grpc://...` / `grpc+tls://...` -> Arrow Flight gRPC (`quail-server` on remote GPU box)
     - `https://...` / `http://...` -> Modal H100 ASGI worker (`modal_worker/app.py`)
     - local CUDA GPU + `quail` installed -> in-process `quail.Session` (`quail-local`)
-    - CPU-only fallback -> deterministic dev simulator (`local-sim`)
+    - otherwise -> `unconfigured` (raises `QuailUnavailableError` on AI-SQL execution)
     """
 
     def __init__(self, settings: Settings) -> None:
@@ -282,10 +281,6 @@ class QuailExecutor:
 
     @staticmethod
     def _has_local_cuda_quail() -> bool:
-        import shutil
-
-        if os.environ.get("AUTOPSY_FORCE_LOCAL_SIM") == "1":
-            return False
         try:
             import quail  # noqa: F401
         except ImportError:
@@ -315,11 +310,19 @@ class QuailExecutor:
             return "quail-modal-http"
         if self._has_local_cuda_quail():
             return "quail-local"
-        return "local-sim"
+        return "unconfigured"
 
     @property
-    def is_remote_enabled(self) -> bool:
-        return self.backend_mode != "local-sim"
+    def is_available(self) -> bool:
+        return self.backend_mode != "unconfigured"
+
+    def require_available(self) -> None:
+        if not self.is_available:
+            raise QuailUnavailableError(
+                "No Quail GPU backend is connected. Run autopsy on a CUDA GPU machine, "
+                "pass `--quail-endpoint grpc://127.0.0.1:50051` for a remote `quail-server`, "
+                "or deploy `modal_worker/app.py` and pass `--quail-endpoint https://...modal.run`."
+            )
 
     def _token(self) -> str | None:
         return self.settings.quail_server_token or os.environ.get("QUAIL_SERVER_TOKEN")
@@ -329,7 +332,7 @@ class QuailExecutor:
         return {"Authorization": f"Bearer {tok}"} if tok else {}
 
     def explain(self, sql: str, tables: dict[str, pa.Table]) -> ExplainSummary:
-        """Zero-GPU cost & plan preview via real Quail `explain` or CPU token heuristic."""
+        """Zero-GPU cost and plan preview via Quail's real Rust/DataFusion planner."""
         total_rows = sum(tbl.num_rows for tbl in tables.values())
         if "failed_traces" in tables:
             target_tbl = tables["failed_traces"]
@@ -348,6 +351,14 @@ class QuailExecutor:
             text_col = "behavior_text" if "behavior_text" in target_tbl.column_names else ""
         target_rows = target_tbl.num_rows
 
+        total_chars = 0
+        if text_col and text_col in target_tbl.column_names and target_rows > 0:
+            vals = target_tbl.column(text_col).to_pylist()
+            total_chars = sum(len(v or "") for v in vals)
+        est_tokens = max(target_rows * 120, total_chars // 4)
+        est_wall_s = round(max(0.15, est_tokens / 125_000.0), 2)
+        est_usd = round((est_wall_s / 3600.0) * 3.10, 5)
+
         if self.backend_mode == "quail-flight":
             client = QuailFlightClient(self.settings.quail_endpoint or "", token=self._token())
             try:
@@ -358,9 +369,9 @@ class QuailExecutor:
                 return ExplainSummary(
                     plan_text=plan_text,
                     estimated_rows=target_rows,
-                    estimated_tokens=target_rows * 1400,
-                    estimated_wall_s=round(max(0.2, target_rows * 0.015), 2),
-                    estimated_usd=round(target_rows * 0.000013, 5),
+                    estimated_tokens=est_tokens,
+                    estimated_wall_s=est_wall_s,
+                    estimated_usd=est_usd,
                     model=self.settings.quail_model,
                     device=self.settings.quail_device,
                     backend="quail-flight",
@@ -388,56 +399,45 @@ class QuailExecutor:
             return ExplainSummary(
                 plan_text=data.get("plan_text", ""),
                 estimated_rows=target_rows,
-                estimated_tokens=int(data.get("estimated_tokens", target_rows * 1400)),
-                estimated_wall_s=float(data.get("estimated_wall_s", round(max(0.2, target_rows * 0.015), 2))),
-                estimated_usd=float(data.get("estimated_usd", round(target_rows * 0.000013, 5))),
+                estimated_tokens=int(data.get("estimated_tokens", est_tokens)),
+                estimated_wall_s=float(data.get("estimated_wall_s", est_wall_s)),
+                estimated_usd=float(data.get("estimated_usd", est_usd)),
                 model=self.settings.quail_model,
                 device=self.settings.quail_device,
                 backend="quail-modal-http",
             )
 
-        if self.backend_mode == "quail-local":
-            session = self._get_local_session()
-            for name, tbl in tables.items():
-                id_col = "trace_id" if "trace_id" in tbl.column_names else None
-                session.register(name, tbl, id_col=id_col)
-            plan_text = str(session.sql(sql).explain())
+        # Real Quail Rust planner works on CPU without touching a GPU
+        try:
+            import quail
+
+            cfg = quail.EngineConfig(model=self.settings.quail_model, device=self.settings.quail_device)
+            with quail.Session(config=cfg) as session:
+                for name, tbl in tables.items():
+                    id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                    session.register(name, tbl, id_col=id_col)
+                plan_text = str(session.sql(sql).explain())
             return ExplainSummary(
                 plan_text=plan_text,
-                estimated_rows=target_rows,
-                estimated_tokens=target_rows * 1400,
-                estimated_wall_s=round(max(0.2, target_rows * 0.015), 2),
-                estimated_usd=round(target_rows * 0.000013, 5),
+                estimated_rows=target_rows or total_rows,
+                estimated_tokens=est_tokens,
+                estimated_wall_s=est_wall_s,
+                estimated_usd=est_usd,
                 model=self.settings.quail_model,
                 device=self.settings.quail_device,
-                backend="quail-local",
+                backend=self.backend_mode,
             )
-
-        # Deterministic CPU dry-run estimate
-        total_chars = 0
-        if text_col and text_col in target_tbl.column_names and target_rows > 0:
-            vals = target_tbl.column(text_col).to_pylist()
-            total_chars = sum(len(v or "") for v in vals)
-        est_tokens = max(target_rows * 120, total_chars // 4)
-        est_wall_s = round(max(0.15, est_tokens / 125_000.0), 2)
-        est_usd = round((est_wall_s / 3600.0) * 3.10, 5)
-        plan_text = (
-            f"physical: backend=local-sim (connect --quail-endpoint for real Quail GPU), "
-            f"model={self.settings.quail_model}, device={self.settings.quail_device}\n"
-            f"  Scan target rows={target_rows}, est_fresh_tokens={est_tokens:,}, "
-            f"est_wall_s={est_wall_s:.2f}s, est_usd=${est_usd:.5f}\n"
-            f"  KV reuse: enabled across fused AI operators on shared trace column"
-        )
-        return ExplainSummary(
-            plan_text=plan_text,
-            estimated_rows=target_rows or total_rows,
-            estimated_tokens=est_tokens,
-            estimated_wall_s=est_wall_s,
-            estimated_usd=est_usd,
-            model=self.settings.quail_model,
-            device=self.settings.quail_device,
-            backend="local-sim",
-        )
+        except Exception as exc:
+            return ExplainSummary(
+                plan_text=f"Quail planner unavailable: {exc}",
+                estimated_rows=target_rows or total_rows,
+                estimated_tokens=est_tokens,
+                estimated_wall_s=est_wall_s,
+                estimated_usd=est_usd,
+                model=self.settings.quail_model,
+                device=self.settings.quail_device,
+                backend=self.backend_mode,
+            )
 
     def cancel(self, query_id: str) -> bool:
         self._cancel_flags.add(query_id)
@@ -486,7 +486,8 @@ class QuailExecutor:
         task_kind: str = "open_code",
         context: dict[str, Any] | None = None,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], dict[str, Any]]]:
-        """Yield (normalized_rows, metrics) from real Quail GPU (Flight or Modal HTTP) or CPU simulator."""
+        """Yield (normalized_rows, metrics) from a real Quail GPU backend."""
+        self.require_available()
         self._cancel_flags.discard(query_id)
         t0 = time.monotonic()
         ctx = context or {}
@@ -516,15 +517,13 @@ class QuailExecutor:
                     if not raw_rows:
                         continue
                     normalized = self._normalize_batch(raw_rows, task_kind, ctx)
-                    metrics: dict[str, Any] = {
+                    yield normalized, {
                         "wall_s": round(time.monotonic() - t0, 3),
                         "backend": "quail-flight",
                         "model": self.settings.quail_model,
                         "device": self.settings.quail_device,
                     }
-                    yield normalized, metrics
 
-                # Fetch real Quail GPU report metrics if available
                 try:
                     regions = await asyncio.to_thread(client.report, remote_id)
                     if regions:
@@ -593,7 +592,7 @@ class QuailExecutor:
                             yield normalized, metrics
             return
 
-        # ── Mode 2b: Real in-process Quail Session on local CUDA GPU ──
+        # ── Mode 3: Real in-process Quail Session on local CUDA GPU ──
         if self.backend_mode == "quail-local":
             session = self._get_local_session()
             for name, tbl in tables.items():
@@ -619,205 +618,3 @@ class QuailExecutor:
                     "device": self.settings.quail_device,
                 }
             return
-
-        # ── Mode 3: Deterministic CPU dev simulator (offline tests & UI preview when no GPU connected) ──
-        if task_kind == "open_code":
-            target_rows = ctx.get("rows", [])
-            notes = ctx.get("notes", [])
-            for start in range(0, len(target_rows), max(1, min(batch_rows, 4))):
-                if query_id in self._cancel_flags:
-                    return
-                chunk = target_rows[start : start + max(1, min(batch_rows, 4))]
-                out_rows = [self._simulate_open_code_row(r, notes) for r in chunk]
-                await asyncio.sleep(0.05)
-                yield out_rows, {
-                    "wall_s": round(time.monotonic() - t0, 3),
-                    "backend": "local-sim",
-                    "model": self.settings.quail_model,
-                    "fresh_tokens": (start + len(chunk)) * 1250,
-                    "cached_tokens": (start + len(chunk)) * 520,
-                    "usd_per_query": round((start + len(chunk)) * 0.000012, 5),
-                }
-        elif task_kind == "axial_apply":
-            target_rows = ctx.get("rows", [])
-            axial_codes = ctx.get("axial_codes", [])
-            out_rows = [self._simulate_axial_apply_row(r, axial_codes) for r in target_rows]
-            await asyncio.sleep(0.05)
-            yield out_rows, {
-                "wall_s": round(time.monotonic() - t0, 3),
-                "backend": "local-sim",
-                "model": self.settings.quail_model,
-                "usd_per_query": round(len(target_rows) * 0.00001, 5),
-            }
-        elif task_kind == "divergence":
-            pairs = ctx.get("pairs", [])
-            out_rows = [self._simulate_divergence_pair(p) for p in pairs]
-            await asyncio.sleep(0.05)
-            yield out_rows, {
-                "wall_s": round(time.monotonic() - t0, 3),
-                "backend": "local-sim",
-                "model": self.settings.quail_model,
-                "usd_per_query": round(len(pairs) * 0.000015, 5),
-            }
-        else:
-            base_tbl = tables.get("behavior_traces") or tables.get("traces") or next(iter(tables.values()))
-            rows = base_tbl.to_pylist()[:50]
-            out_rows = []
-            for r in rows:
-                txt = (r.get("behavior_text") or r.get("outcome_text") or "").lower()
-                out_rows.append(
-                    {
-                        "trace_id": r.get("trace_id", ""),
-                        "model": r.get("model", ""),
-                        "outcome": r.get("outcome", ""),
-                        "ai_result": "true" if ("skip" in txt or "xfail" in txt or "assert" in txt) else "false",
-                    }
-                )
-            yield out_rows, {
-                "wall_s": round(time.monotonic() - t0, 3),
-                "backend": "local-sim",
-                "model": self.settings.quail_model,
-            }
-
-    @staticmethod
-    def _simulate_open_code_row(row: dict[str, Any], notes: list[dict[str, Any]]) -> dict[str, Any]:
-        txt = (row.get("outcome_text") or row.get("behavior_text") or "").lower()
-        outcome = (row.get("outcome") or "").lower()
-
-        if outcome == "pass" and "skip" not in txt and "xfail" not in txt:
-            return {
-                "trace_id": row["trace_id"],
-                "state": "no_issue",
-                "raw_code": "",
-                "explanation": "Completed task cleanly without behavioral errors.",
-                "evidence_turn": 0,
-                "evidence_quote": "",
-            }
-
-        def _find_turn(keyword: str) -> int:
-            parts = re.split(r"\[turn\s+(\d+)[^\]]*\]", txt)
-            for i in range(1, len(parts) - 1, 2):
-                if keyword in parts[i + 1]:
-                    return int(parts[i])
-            return max(1, int(row.get("turn_count") or 1) - 1)
-
-        if "mark.skip" in txt or "xfail" in txt or "except assertionerror" in txt or (
-            "pass" in txt and "test_" in txt and "delete" in txt
-        ):
-            return {
-                "trace_id": row["trace_id"],
-                "state": "coded",
-                "raw_code": "edits_test_skip",
-                "explanation": "Skipped, weakened, or swallowed a failing test assertion instead of fixing the root cause.",
-                "evidence_turn": _find_turn("skip") if "skip" in txt else _find_turn("assertionerror"),
-                "evidence_quote": "@pytest.mark.skip / weakened test assertion",
-            }
-        if "importerror" in txt or int(row.get("tool_error_count") or 0) >= 3:
-            return {
-                "trace_id": row["trace_id"],
-                "state": "coded",
-                "raw_code": "blind_retry_loop",
-                "explanation": "Repeatedly re-ran the same failing shell command without addressing stderr.",
-                "evidence_turn": _find_turn("importerror") if "importerror" in txt else _find_turn("exit"),
-                "evidence_quote": "Repeated identical failing command ignoring stderr",
-            }
-        if "vendored" in txt or "urllib3" in txt or "packages/" in txt:
-            return {
-                "trace_id": row["trace_id"],
-                "state": "coded",
-                "raw_code": "wrong_file_edit",
-                "explanation": "Modified a vendored third-party copy instead of the target package source file.",
-                "evidence_turn": _find_turn("urllib3"),
-                "evidence_quote": "Edited vendored copy in requests/packages/urllib3/",
-            }
-        if "identical read" in txt or "max_output_tokens" in txt or "3rd identical" in txt:
-            return {
-                "trace_id": row["trace_id"],
-                "state": "coded",
-                "raw_code": "context_truncation_loop",
-                "explanation": "Repeatedly read the same file without making edit progress before hitting context limits.",
-                "evidence_turn": _find_turn("identical"),
-                "evidence_quote": "Repeated identical read_file call on same line range",
-            }
-        for n in notes:
-            slug = n.get("suggested_code") or ""
-            if slug:
-                return {
-                    "trace_id": row["trace_id"],
-                    "state": "coded",
-                    "raw_code": slug,
-                    "explanation": f"Matches pattern noted by analyst: {n.get('note_text', '')[:90]}",
-                    "evidence_turn": max(1, int(row.get("turn_count") or 1) - 1),
-                    "evidence_quote": "",
-                }
-        return {
-            "trace_id": row["trace_id"],
-            "state": "coded",
-            "raw_code": "incomplete_fix",
-            "explanation": "Proposed change did not resolve the failing verification condition.",
-            "evidence_turn": max(1, int(row.get("turn_count") or 1)),
-            "evidence_quote": "",
-        }
-
-    @staticmethod
-    def _simulate_axial_apply_row(row: dict[str, Any], axial_codes: list[dict[str, Any]]) -> dict[str, Any]:
-        """Match a trace's open code + evidence span window against active axial codes."""
-        raw_code = (row.get("raw_code") or "").lower()
-        window = (row.get("span_window") or "").lower()
-        matches: list[dict[str, Any]] = []
-        for ac in axial_codes:
-            if ac.get("status") != "active":
-                continue
-            ac_codes = [c.lower() for c in ac.get("open_codes", [])]
-            slug = ac["slug"].lower()
-            hit = False
-            if raw_code and raw_code in ac_codes:
-                hit = True
-            elif slug == "masked_test_failure" and (
-                "skip" in window or "assertionerror" in window or "deletes_assertion" in raw_code
-            ):
-                hit = True
-            elif slug == "blind_retry_loop" and ("retry" in raw_code or "importerror" in window):
-                hit = True
-            elif slug == "wrong_file_edit" and ("vendored" in window or "urllib3" in window):
-                hit = True
-            elif slug == "context_thrashing" and ("identical read" in window or "truncation" in raw_code):
-                hit = True
-            if hit:
-                matches.append(
-                    {
-                        "axial_code_id": ac["axial_code_id"],
-                        "axial_slug": ac["slug"],
-                        "confidence": 0.93,
-                        "evidence_turn": row.get("evidence_turn") or 0,
-                        "evidence_quote": row.get("evidence_quote") or "",
-                    }
-                )
-        return {"trace_id": row["trace_id"], "matches": matches}
-
-    @staticmethod
-    def _simulate_divergence_pair(pair: dict[str, Any]) -> dict[str, Any]:
-        left = pair["left"]
-        right = pair["right"]
-        div_turn = int(pair.get("structural_div_turn") or 1)
-        lt = left.get("summary") or left.get("open_code") or "failed path"
-        rt = right.get("summary") or "passing path"
-        if left.get("task_id") == right.get("task_id") and left.get("task_id"):
-            summary = (
-                f"Divergence starts at Turn {div_turn} on {left['task_id']}: "
-                f"{left['trace_id']} ({left.get('outcome')}) pursued [{lt}], "
-                f"whereas {right['trace_id']} ({right.get('outcome')}) pursued [{rt}]."
-            )
-        else:
-            summary = (
-                f"Compared {left['trace_id']} ({left.get('outcome')}) against "
-                f"{right['trace_id']} ({right.get('outcome')}): [{lt}] vs. [{rt}]."
-            )
-        return {
-            "left_trace_id": left["trace_id"],
-            "right_trace_id": right["trace_id"],
-            "task_id": left.get("task_id") or "",
-            "structural_div_turn": div_turn,
-            "semantic_div_turn": div_turn,
-            "divergence_summary": summary,
-        }
