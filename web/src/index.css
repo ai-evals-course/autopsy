@@ -147,6 +147,8 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+  overflow-wrap: normal;
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);

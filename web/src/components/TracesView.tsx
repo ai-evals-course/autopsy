@@ -221,7 +221,7 @@ export function TracesView({
             <col style={{ width: 175 }} />
             <col style={{ width: 92 }} />
             <col style={{ width: 190 }} />
-            <col style={{ width: 72 }} />
+            <col style={{ width: 92 }} />
           </colgroup>
           <thead>
             <tr>
@@ -349,8 +349,12 @@ export function TracesView({
                     )}
                   </div>
                 </td>
-                <td style={{ textAlign: "right" }}>
-                  <button className="btn btn-sm btn-ghost" onClick={() => onOpenTrace(row.trace_id)}>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    style={{ whiteSpace: "nowrap" }}
+                    onClick={() => onOpenTrace(row.trace_id)}
+                  >
                     Open &rarr;
                   </button>
                 </td>
