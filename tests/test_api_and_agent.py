@@ -66,28 +66,32 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     assert sql_r.status_code == 200
     assert sql_r.json()["rows"][0]["c"] == 60
 
-    # Simon Willison-style Agent chat returning inline chart + show_in_panel
-    agent_r = client.post(
-        "/api/v1/datasets/swe-bench-qwen/agent/chat",
-        json={"message": "Chart failure modes by model", "panel_path": "/d/swe-bench-qwen/traces"},
-    )
-    assert agent_r.status_code == 200
-    body = agent_r.json()
-    assert body["inline_chart"] is not None
-    assert body["show_in_panel"]["kind"] == "chart"
+    # Agent status + honest response when local `claude` CLI is not present, plus Dashboard pin/unpin & UI focus
+    st_r = client.get("/api/v1/agent/status")
+    assert st_r.status_code == 200
+    assert "claude_cli_available" in st_r.json()
 
-    # Agent compare via show_in_panel
-    agent_cmp = client.post(
-        "/api/v1/datasets/swe-bench-qwen/agent/chat",
-        json={"message": "Compare fail vs pass on django__14915"},
+    focus_r = client.post(
+        "/api/v1/datasets/swe-bench-qwen/ui/focus",
+        json={"tab": "traces", "axial_code": "masked_test_failure"},
     )
-    assert agent_cmp.status_code == 200
-    assert agent_cmp.json()["show_in_panel"]["kind"] == "compare"
+    assert focus_r.status_code == 200
+    assert focus_r.json()["pushed"] is True
 
-    # Mosaic Arrow IPC connector endpoint + declarative Mosaic specs
+    # Pin & unpin a chart on the Dashboard
     charts_r = client.get("/d/swe-bench-qwen/charts.json")
     assert charts_r.status_code == 200
-    assert "mosaic_spec" in charts_r.json()["charts"]["model-breakdown"]
+    spec = charts_r.json()["charts"]["model-breakdown"]["mosaic_spec"]
+
+    pin_r = client.post(
+        "/api/v1/datasets/swe-bench-qwen/charts/pin",
+        json={"title": "Failure Breakdown", "sql": "SELECT 1", "mosaic_spec": spec},
+    )
+    assert pin_r.status_code == 200
+    pinned_slug = pin_r.json()["slug"]
+    dash = client.get("/d/swe-bench-qwen/dashboard.json").json()
+    assert any(c["slug"] == pinned_slug for c in dash["pinned_charts"])
+    assert client.delete(f"/api/v1/datasets/swe-bench-qwen/charts/{pinned_slug}").status_code == 200
 
     mosaic_r = client.post(
         "/api/v1/datasets/swe-bench-qwen/mosaic",

@@ -5,6 +5,7 @@ import type {
   ChartSpec,
   ComparePayload,
   OpenCodeSummary,
+  PinnedChart,
   TraceDetail,
   TraceListResponse,
 } from "./types";
@@ -144,10 +145,28 @@ export const api = {
   getCharts: (dataset: string) =>
     req<{ dataset: string; charts: Record<string, ChartSpec> }>(`/d/${dataset}/charts.json`),
 
-  agentChat: (dataset: string, message: string, panelPath: string | null) =>
+  listPinnedCharts: (dataset: string) =>
+    req<{ dataset: string; pinned_charts: PinnedChart[] }>(`/d/${dataset}/dashboard.json`),
+
+  pinChart: (
+    dataset: string,
+    body: { title: string; description?: string; sql?: string; mosaic_spec: Record<string, unknown>; slug?: string },
+  ) =>
+    req<PinnedChart>(`/api/v1/datasets/${dataset}/charts/pin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  unpinChart: (dataset: string, slug: string) =>
+    req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/charts/${slug}`, { method: "DELETE" }),
+
+  agentStatus: () => req<{ claude_cli_available: boolean; claude_path: string | null; mcp_available: boolean }>("/api/v1/agent/status"),
+
+  agentChat: (dataset: string, message: string, sessionId: string | null, panelPath: string | null) =>
     req<AgentChatResponse>(`/api/v1/datasets/${dataset}/agent/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, panel_path: panelPath }),
+      body: JSON.stringify({ message, session_id: sessionId, panel_path: panelPath }),
     }),
 };

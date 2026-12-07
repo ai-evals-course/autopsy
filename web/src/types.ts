@@ -150,12 +150,18 @@ export interface ChartSpec {
   mosaic_spec?: Record<string, unknown>;
 }
 
+export interface PinnedChart {
+  slug: string;
+  title: string;
+  description: string;
+  sql: string;
+  mosaic_spec: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface AgentChatResponse {
+  available: boolean;
+  session_id: string | null;
   reply: string;
   tool_calls: Array<{ tool: string; args: Record<string, unknown> }>;
-  inline_chart: ChartSpec | null;
-  show_in_panel: Record<string, unknown> | null;
-  inline_trace_id: string | null;
-  inline_turn: number | null;
-  links: Array<{ label: string; panel: Record<string, unknown> }>;
 }

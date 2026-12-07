@@ -3,12 +3,13 @@ import { api } from "./api";
 import { AgentView } from "./components/AgentView";
 import { AxialCodesView } from "./components/AxialCodesView";
 import { CompareView } from "./components/CompareView";
+import { DashboardView } from "./components/DashboardView";
 import { TraceReaderView } from "./components/TraceReaderView";
 import { TracesView } from "./components/TracesView";
 import { UploadModal } from "./components/UploadModal";
 import type { OpenCodeSummary, TraceListResponse } from "./types";
 
-type Tab = "traces" | "axial-codes" | "agent";
+type Tab = "traces" | "axial-codes" | "dashboard" | "agent";
 
 export default function App() {
   const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
@@ -34,6 +35,12 @@ export default function App() {
   const [liveStatus, setLiveStatus] = useState<string>("idle");
   const [codingBusy, setCodingBusy] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [previewChart, setPreviewChart] = useState<{
+    title: string;
+    description?: string;
+    sql?: string;
+    mosaic_spec: Record<string, unknown>;
+  } | null>(null);
 
   const loadDatasets = async () => {
     const res = await api.listDatasets();
@@ -93,6 +100,47 @@ export default function App() {
     es.addEventListener("axial_applied", () => setRefreshTick((t) => t + 1));
     es.addEventListener("codes_reviewed", () => setRefreshTick((t) => t + 1));
     es.addEventListener("traces_imported", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("chart_pinned", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("chart_unpinned", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("ui_focus", (ev) => {
+      try {
+        const focus = JSON.parse((ev as MessageEvent).data) as {
+          tab?: Tab;
+          trace_id?: string;
+          turn?: number;
+          compare?: string[];
+          axial_code?: string;
+          preview_chart?: {
+            title: string;
+            description?: string;
+            sql?: string;
+            mosaic_spec: Record<string, unknown>;
+          };
+        };
+        if (focus.preview_chart) {
+          setPreviewChart(focus.preview_chart);
+        }
+        if (focus.compare && focus.compare.length === 2) {
+          setComparePair([focus.compare[0], focus.compare[1]]);
+          setOpenTraceId(null);
+        } else if (focus.trace_id) {
+          setOpenTraceId(focus.trace_id);
+          setFocusTurn(focus.turn ?? null);
+          setComparePair(null);
+        } else if (focus.axial_code) {
+          setAxialCode(focus.axial_code);
+          setTab("traces");
+          setOpenTraceId(null);
+          setComparePair(null);
+        } else if (focus.tab) {
+          setTab(focus.tab);
+          setOpenTraceId(null);
+          setComparePair(null);
+        }
+      } catch {
+        // ignore malformed focus event
+      }
+    });
     return () => es.close();
   }, [dataset]);
 
@@ -135,9 +183,11 @@ export default function App() {
       ? `/d/${dataset}/traces/${openTraceId}`
       : tab === "axial-codes"
         ? `/d/${dataset}/axial-codes`
-        : tab === "agent"
-          ? `/d/${dataset}/agent`
-          : `/d/${dataset}/traces`;
+        : tab === "dashboard"
+          ? `/d/${dataset}/dashboard`
+          : tab === "agent"
+            ? `/d/${dataset}/agent`
+            : `/d/${dataset}/traces`;
 
   return (
     <div className="app-shell">
@@ -192,6 +242,12 @@ export default function App() {
           onClick={() => { setTab("axial-codes"); setOpenTraceId(null); setComparePair(null); }}
         >
           Axial Codes ({traceData?.filters.axial_codes.length ?? 0})
+        </button>
+        <button
+          className={`tab-btn ${tab === "dashboard" && !openTraceId && !comparePair ? "active" : ""}`}
+          onClick={() => { setTab("dashboard"); setOpenTraceId(null); setComparePair(null); }}
+        >
+          Dashboard{previewChart ? " ●" : ""}
         </button>
         <button
           className={`tab-btn ${tab === "agent" && !openTraceId && !comparePair ? "active" : ""}`}
@@ -254,14 +310,19 @@ export default function App() {
                 setTab("traces");
               }}
             />
+          ) : tab === "dashboard" ? (
+            <DashboardView
+              dataset={dataset}
+              previewChart={previewChart}
+              onClearPreview={() => setPreviewChart(null)}
+            />
           ) : (
             <AgentView
               dataset={dataset}
-              onOpenFullTrace={(id, t) => {
-                setTab("traces");
-                setOpenTraceId(id);
-                setFocusTurn(t ?? null);
-              }}
+              currentUrl={activeUrl}
+              previewChart={previewChart}
+              onClearPreview={() => setPreviewChart(null)}
+              onChartPinned={() => setTab("dashboard")}
             />
           )}
         </div>

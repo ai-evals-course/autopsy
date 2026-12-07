@@ -271,9 +271,27 @@ class SqlRequest(BaseModel):
 
 class AgentChatRequest(BaseModel):
     message: str = Field(min_length=1)
+    session_id: str | None = None
     panel_path: str | None = None
     history: list[dict[str, Any]] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+
+
+class PinChartRequest(BaseModel):
+    slug: str | None = None
+    title: str = Field(min_length=1)
+    description: str = ""
+    sql: str = ""
+    mosaic_spec: dict[str, Any]
+
+
+class UiFocusRequest(BaseModel):
+    tab: str | None = None  # 'traces' | 'axial-codes' | 'dashboard' | 'agent'
+    trace_id: str | None = None
+    turn: int | None = None
+    compare: list[str] | None = None
+    axial_code: str | None = None
+    preview_chart: dict[str, Any] | None = None
 
 
 class ReviewCodesRequest(BaseModel):

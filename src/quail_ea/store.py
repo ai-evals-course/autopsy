@@ -1046,6 +1046,73 @@ class DatasetStore:
         return None
 
     # -----------------------------------------------------------------------
+    # Pinned Dashboard Charts (stored in LanceDB `saved_queries`)
+    # -----------------------------------------------------------------------
+
+    def list_pinned_charts(self) -> list[dict[str, Any]]:
+        rows = self.read_rows("saved_queries")
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                spec = json.loads(r.get("default_chart_spec_json") or "{}")
+            except Exception:
+                spec = {}
+            out.append(
+                {
+                    "slug": r["slug"],
+                    "title": r["title"],
+                    "description": r.get("description", ""),
+                    "sql": r.get("sql_text", ""),
+                    "mosaic_spec": spec,
+                    "created_at": r.get("created_at", ""),
+                }
+            )
+        out.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+        return out
+
+    async def save_pinned_chart(
+        self,
+        *,
+        title: str,
+        sql: str,
+        mosaic_spec: dict[str, Any],
+        description: str = "",
+        slug: str | None = None,
+    ) -> dict[str, Any]:
+        async with self._lock:
+            rows = self.read_rows("saved_queries")
+            chosen_slug = slug or f"{slugify(title)}_{uuid.uuid4().hex[:4]}"
+            now = utc_now()
+            entry = {
+                "slug": chosen_slug,
+                "title": title,
+                "description": description,
+                "sql_text": sql,
+                "default_chart_spec_json": json.dumps(mosaic_spec),
+                "created_at": now,
+            }
+            kept = [r for r in rows if r["slug"] != chosen_slug]
+            kept.append(entry)
+            self._replace_table("saved_queries", kept)
+            return {
+                "slug": chosen_slug,
+                "title": title,
+                "description": description,
+                "sql": sql,
+                "mosaic_spec": mosaic_spec,
+                "created_at": now,
+            }
+
+    async def delete_pinned_chart(self, slug: str) -> bool:
+        async with self._lock:
+            rows = self.read_rows("saved_queries")
+            kept = [r for r in rows if r["slug"] != slug]
+            if len(kept) == len(rows):
+                return False
+            self._replace_table("saved_queries", kept)
+            return True
+
+    # -----------------------------------------------------------------------
     # Unified Apache DataFusion CPU SQL Engine (0 GPU cost)
     # -----------------------------------------------------------------------
 

@@ -222,9 +222,129 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
 
 @mcp.tool()
 def ea_get_charts(dataset: str) -> str:
-    """Return structured chart series (axial counts, model breakdown, saturation curve) and backing SQL."""
+    """Return structured chart series (axial counts, model breakdown, saturation curve) and Mosaic specs."""
     ds = _registry.get_dataset(dataset)
     return json.dumps(build_charts_payload(ds), indent=2)
+
+
+@mcp.tool()
+def ea_show_in_ui(
+    dataset: str,
+    tab: str | None = None,
+    trace_id: str | None = None,
+    turn: int | None = None,
+    compare: list[str] | None = None,
+    axial_code: str | None = None,
+) -> str:
+    """Navigate the user's open quail-ea browser tab live via SSE to a specific trace, turn, comparison, or filtered slice."""
+    payload: dict[str, Any] = {}
+    if tab:
+        payload["tab"] = tab
+    if trace_id:
+        payload["trace_id"] = trace_id
+    if turn is not None:
+        payload["turn"] = turn
+    if compare:
+        payload["compare"] = compare
+    if axial_code:
+        payload["axial_code"] = axial_code
+
+    base = _remote_base() or f"http://{_settings.host}:{_settings.port}"
+    try:
+        r = httpx.post(f"{base}/api/v1/datasets/{dataset}/ui/focus", json=payload, timeout=10)
+        r.raise_for_status()
+        return r.text
+    except Exception as exc:
+        return json.dumps({"pushed": False, "note": f"No live UI server reachable at {base}: {exc}", "focus": payload})
+
+
+@mcp.tool()
+async def ea_create_chart(
+    dataset: str,
+    title: str,
+    chart_type: str = "barX",
+    x: str = "count",
+    y: str = "axial_code",
+    color: str | None = "outcome",
+    sql: str = "",
+    description: str = "",
+    pin: bool = False,
+) -> str:
+    """Create an interactive Mosaic chart over `trace_analysis` (or custom SQL), push it live to the UI, and optionally pin it to the user's Dashboard.
+
+    When pin=False, the chart appears as a live preview in the browser so you can ask the user whether they want to pin it.
+    """
+    ds = _registry.get_dataset(dataset)
+    mark: dict[str, Any] = {
+        "mark": chart_type,
+        "data": {"from": "trace_analysis"},
+        "x": {"count": None} if x == "count" else x,
+        "y": {"count": None} if y == "count" else y,
+    }
+    if color:
+        mark["fill"] = color
+    if chart_type == "barX" and x == "count":
+        mark["sort"] = {"y": "-x"}
+
+    spec: dict[str, Any] = {
+        "plot": [mark],
+        "width": 520,
+        "height": 220,
+        "marginLeft": 135 if chart_type == "barX" else 50,
+    }
+    if color == "outcome":
+        spec["colorDomain"] = ["fail", "pass", "unknown"]
+        spec["colorRange"] = ["#c41230", "#137a45", "#8a8787"]
+
+    preview = {"title": title, "description": description, "sql": sql, "mosaic_spec": spec}
+    base = _remote_base() or f"http://{_settings.host}:{_settings.port}"
+
+    if pin:
+        saved = await ds.save_pinned_chart(title=title, sql=sql, mosaic_spec=spec, description=description)
+        try:
+            httpx.post(f"{base}/api/v1/datasets/{dataset}/ui/focus", json={"tab": "dashboard"}, timeout=10)
+        except Exception:
+            pass
+        return json.dumps({"pinned": True, "chart": saved}, indent=2)
+
+    try:
+        httpx.post(
+            f"{base}/api/v1/datasets/{dataset}/ui/focus",
+            json={"tab": "dashboard", "preview_chart": preview},
+            timeout=10,
+        )
+    except Exception:
+        pass
+    return json.dumps(
+        {
+            "pinned": False,
+            "preview_pushed": True,
+            "chart": preview,
+            "hint": "Chart is now visible in the user's Dashboard preview. Ask if they want to pin it with ea_pin_chart.",
+        },
+        indent=2,
+    )
+
+
+@mcp.tool()
+async def ea_pin_chart(
+    dataset: str,
+    title: str,
+    mosaic_spec: dict[str, Any],
+    sql: str = "",
+    description: str = "",
+) -> str:
+    """Pin an interactive Mosaic chart permanently to the dataset's Dashboard tab in LanceDB."""
+    ds = _registry.get_dataset(dataset)
+    saved = await ds.save_pinned_chart(title=title, sql=sql, mosaic_spec=mosaic_spec, description=description)
+    return json.dumps(saved, indent=2)
+
+
+@mcp.tool()
+def ea_list_pinned_charts(dataset: str) -> str:
+    """List all charts currently pinned to the dataset's Dashboard."""
+    ds = _registry.get_dataset(dataset)
+    return json.dumps({"dataset": dataset, "pinned_charts": ds.list_pinned_charts()}, indent=2)
 
 
 def main() -> None:

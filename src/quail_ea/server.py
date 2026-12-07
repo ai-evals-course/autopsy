@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from quail_ea.agent import DatasetteStyleAgent, build_charts_payload, propose_axial_codes_with_agent
+from quail_ea.agent import ClaudeCodeAgentRunner, build_charts_payload, propose_axial_codes_with_agent
 from quail_ea.config import Settings, get_settings
 from quail_ea.demo_data import seed_demo_dataset
 from quail_ea.importers import import_text_into_store, import_zip_bytes_into_store
@@ -29,9 +29,11 @@ from quail_ea.schemas import (
     CreateAxialCodeRequest,
     CreateDatasetRequest,
     MergeAxialCodesRequest,
+    PinChartRequest,
     ReviewCodesRequest,
     SqlRequest,
     StartRunRequest,
+    UiFocusRequest,
     UpdateAnnotationRequest,
     UpdateAxialCodeRequest,
 )
@@ -97,7 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     bus = EventBus()
     executor = QuailExecutor(cfg)
     loop = ErrorAnalysisLoop(cfg, executor, bus)
-    agent = DatasetteStyleAgent(cfg, loop)
+    agent = ClaudeCodeAgentRunner(cfg, loop)
     mosaic_pool = MosaicDuckDBPool()
 
     app = FastAPI(title="quail-ea", version="0.1.0")
@@ -482,14 +484,56 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ds = registry.get_dataset(dataset)
         return await loop.run_semantic_divergence(ds, left_id=left_id, right_id=right_id)
 
-    @app.post("/api/v1/datasets/{dataset}/agent/chat")
-    async def agent_chat(dataset: str, body: AgentChatRequest) -> dict[str, Any]:
+    @app.get("/d/{dataset}/dashboard")
+    @app.get("/d/{dataset}/dashboard.{fmt}")
+    async def dashboard_view(dataset: str, fmt: str = "json") -> Response:
         ds = registry.get_dataset(dataset)
+        pinned = ds.list_pinned_charts()
+        return _serialize_rows(pinned, fmt, {"dataset": dataset, "pinned_charts": pinned})
+
+    @app.post("/api/v1/datasets/{dataset}/charts/pin")
+    async def pin_chart(dataset: str, body: PinChartRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        saved = await ds.save_pinned_chart(
+            title=body.title,
+            sql=body.sql,
+            mosaic_spec=body.mosaic_spec,
+            description=body.description,
+            slug=body.slug,
+        )
+        bus.publish(dataset, "chart_pinned", saved)
+        return saved
+
+    @app.delete("/api/v1/datasets/{dataset}/charts/{slug}")
+    async def unpin_chart(dataset: str, slug: str) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        ok = await ds.delete_pinned_chart(slug)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Pinned chart not found")
+        bus.publish(dataset, "chart_unpinned", {"slug": slug})
+        return {"deleted": True, "slug": slug}
+
+    @app.post("/api/v1/datasets/{dataset}/ui/focus")
+    async def focus_ui(dataset: str, body: UiFocusRequest) -> dict[str, Any]:
+        """Push a live navigation / preview-chart command over SSE from Claude Code to open browsers."""
+        payload = body.model_dump(exclude_none=True)
+        bus.publish(dataset, "ui_focus", payload)
+        return {"pushed": True, "focus": payload}
+
+    @app.get("/api/v1/agent/status")
+    async def agent_status() -> dict[str, Any]:
+        return agent.status()
+
+    @app.post("/api/v1/datasets/{dataset}/agent/chat")
+    async def agent_chat(dataset: str, request: Request, body: AgentChatRequest) -> dict[str, Any]:
+        ds = registry.get_dataset(dataset)
+        origin = str(request.base_url).rstrip("/")
         return await agent.chat(
             ds,
             message=body.message,
+            session_id=body.session_id,
             panel_path=body.panel_path,
-            history=body.history,
+            server_origin=origin,
         )
 
     @app.post("/api/v1/datasets/{dataset}/mosaic")
