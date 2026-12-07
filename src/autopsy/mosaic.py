@@ -9,7 +9,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 
-from quail_ea.store import TABLE_SCHEMAS, DatasetStore
+from autopsy.store import TABLE_SCHEMAS, DatasetStore
 
 
 def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:

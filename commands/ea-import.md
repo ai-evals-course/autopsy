@@ -1,5 +1,5 @@
 ---
-description: Import dumped trace files (Claude Code JSONL, OTLP JSON, Langfuse, Braintrust, generic JSONL) into a quail-ea LanceDB dataset
+description: Import dumped trace files (Claude Code JSONL, OTLP JSON, Langfuse, Braintrust, generic JSONL) into a autopsy LanceDB dataset
 ---
 
 Import the trace file or directory specified in `$ARGUMENTS` using the `ea_import_traces` MCP tool.

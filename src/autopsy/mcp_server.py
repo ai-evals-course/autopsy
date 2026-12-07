@@ -1,4 +1,4 @@
-"""FastMCP stdio server for the quail-ea Claude Code plugin."""
+"""FastMCP stdio server for the autopsy Claude Code plugin."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ try:
 except ImportError:
     from mcp.server.fastmcp import FastMCP as _MCPServer  # type: ignore
 
-from quail_ea.agent import build_charts_payload, propose_axial_codes_with_agent
-from quail_ea.config import get_settings
-from quail_ea.importers import import_path_into_store
-from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
-from quail_ea.quail_exec import QuailExecutor, is_ai_sql
-from quail_ea.store import StoreRegistry
+from autopsy.agent import build_charts_payload, propose_axial_codes_with_agent
+from autopsy.config import get_settings
+from autopsy.importers import import_path_into_store
+from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
+from autopsy.quail_exec import QuailExecutor, is_ai_sql
+from autopsy.store import StoreRegistry
 
-mcp = _MCPServer("quail-ea")
+mcp = _MCPServer("autopsy")
 
 _settings = get_settings()
 _registry = StoreRegistry(_settings.storage_uri)
@@ -30,7 +30,7 @@ _loop = ErrorAnalysisLoop(_settings, _executor, _bus)
 
 
 def _remote_base() -> str | None:
-    url = os.environ.get("QUAIL_EA_URL", "").strip().rstrip("/")
+    url = os.environ.get("AUTOPSY_URL", "").strip().rstrip("/")
     return url or None
 
 
@@ -41,7 +41,7 @@ def _ui_link(path: str) -> str:
 
 @mcp.tool()
 def ea_list_datasets() -> str:
-    """List all LanceDB datasets available in quail-ea."""
+    """List all LanceDB datasets available in autopsy."""
     if _remote_base():
         r = httpx.get(f"{_remote_base()}/d.json", timeout=15)
         r.raise_for_status()
@@ -236,7 +236,7 @@ def ea_show_in_ui(
     compare: list[str] | None = None,
     axial_code: str | None = None,
 ) -> str:
-    """Navigate the user's open quail-ea browser tab live via SSE to a specific trace, turn, comparison, or filtered slice."""
+    """Navigate the user's open autopsy browser tab live via SSE to a specific trace, turn, comparison, or filtered slice."""
     payload: dict[str, Any] = {}
     if tab:
         payload["tab"] = tab

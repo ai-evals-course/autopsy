@@ -352,7 +352,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <span className="brand-mark">quail-ea</span>
+        <span className="brand-mark">autopsy</span>
         <span className="soft">/</span>
         <select
           className="dataset-select"

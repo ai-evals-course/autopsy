@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from quail_ea.importers.common import RawSpan, RawTrace
+from autopsy.importers.common import RawSpan, RawTrace
 
 
 def _join_content_text(content: Any) -> str:

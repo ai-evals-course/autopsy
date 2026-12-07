@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from quail_ea.importers.common import RawSpan, RawTrace
+from autopsy.importers.common import RawSpan, RawTrace
 
 
 def parse_claude_code_jsonl(lines: list[dict[str, Any]], source_name: str = "session") -> list[RawTrace]:

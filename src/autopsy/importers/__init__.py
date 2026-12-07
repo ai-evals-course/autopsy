@@ -8,18 +8,18 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from quail_ea.importers.claude_code import parse_claude_code_jsonl
-from quail_ea.importers.coding_agents import (
+from autopsy.importers.claude_code import parse_claude_code_jsonl
+from autopsy.importers.coding_agents import (
     parse_antigravity,
     parse_codex_jsonl,
     parse_cursor_jsonl,
     parse_cursor_transcript_text,
 )
-from quail_ea.importers.common import RawTrace, normalize_raw_trace
-from quail_ea.importers.formats import parse_braintrust, parse_generic_jsonl, parse_langfuse
-from quail_ea.importers.openclaw import parse_openclaw_jsonl
-from quail_ea.importers.otlp import parse_otlp_json
-from quail_ea.store import DatasetStore
+from autopsy.importers.common import RawTrace, normalize_raw_trace
+from autopsy.importers.formats import parse_braintrust, parse_generic_jsonl, parse_langfuse
+from autopsy.importers.openclaw import parse_openclaw_jsonl
+from autopsy.importers.otlp import parse_otlp_json
+from autopsy.store import DatasetStore
 
 
 def detect_format(payload: Any) -> str:

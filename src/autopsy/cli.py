@@ -1,4 +1,4 @@
-"""CLI entrypoint (`quail-ea serve`, `quail-ea import`, `quail-ea demo`, `quail-ea mcp`)."""
+"""CLI entrypoint (`autopsy serve`, `autopsy import`, `autopsy demo`, `autopsy mcp`)."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ import uvicorn
 from rich.console import Console
 from rich.table import Table
 
-from quail_ea.config import get_settings
-from quail_ea.demo_data import seed_demo_dataset
-from quail_ea.importers import import_path_into_store
-from quail_ea.server import create_app
-from quail_ea.store import StoreRegistry
+from autopsy.config import get_settings
+from autopsy.demo_data import seed_demo_dataset
+from autopsy.importers import import_path_into_store
+from autopsy.server import create_app
+from autopsy.store import StoreRegistry
 
-app = typer.Typer(name="quail-ea", help="Quail error-analysis workbench backed by LanceDB & Quail AI-SQL.")
+app = typer.Typer(name="autopsy", help="Error-analysis workbench for LLM and agent traces, powered by LanceDB and Quail AI-SQL.")
 console = Console()
 
 
@@ -30,7 +30,7 @@ def serve(
     model: str = typer.Option("qwen4-35b-a3b-fp8", help="Quail model name"),
     device: str = typer.Option("h100-sxm", help="Quail GPU device"),
 ) -> None:
-    """Start the quail-ea web UI and Datasette-style API server."""
+    """Start the autopsy web UI and Datasette-style API server."""
     cfg = get_settings()
     if storage:
         cfg.storage_uri = storage
@@ -39,7 +39,7 @@ def serve(
     cfg.quail_model = model
     cfg.quail_device = device
 
-    console.print(f"[bold red]quail-ea[/bold red] serving on http://{host}:{port}")
+    console.print(f"[bold red]autopsy[/bold red] serving on http://{host}:{port}")
     console.print(f"  LanceDB storage : {cfg.storage_uri}")
     console.print(f"  Quail execution : {cfg.quail_endpoint or 'local-sim (set --quail-endpoint for GPU)'} ({cfg.quail_model})")
 
@@ -85,8 +85,8 @@ def demo(
     device: str = typer.Option("h100-sxm", help="Quail GPU device"),
     seed_only: bool = typer.Option(False, help="Import demo data and exit without starting server"),
 ) -> None:
-    """Load real trajectories from internlm/WildClawBench-Trajectories and launch quail-ea."""
-    from quail_ea.wildclaw import AVAILABLE_RUNS, import_wildclawbench
+    """Load real trajectories from internlm/WildClawBench-Trajectories and launch autopsy."""
+    from autopsy.wildclaw import AVAILABLE_RUNS, import_wildclawbench
 
     cfg = get_settings()
     if storage:
@@ -122,7 +122,7 @@ def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB 
     if storage:
         cfg.storage_uri = storage
     reg = StoreRegistry(cfg.storage_uri)
-    tbl = Table(title="quail-ea Datasets")
+    tbl = Table(title="autopsy Datasets")
     tbl.add_column("Dataset")
     tbl.add_column("Traces", justify="right")
     tbl.add_column("Notes", justify="right")
@@ -135,11 +135,11 @@ def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB 
 @app.command("push")
 def push_cmd(
     path: Path = typer.Argument(..., help="Local file or folder (~/.claude/projects/..., ~/.codex/sessions/..., ~/.cursor/..., ~/.gemini/antigravity/...)"),
-    url: str = typer.Option(..., "--url", "-u", help="Target quail-ea app URL (e.g. https://...modal.run)"),
+    url: str = typer.Option(..., "--url", "-u", help="Target autopsy app URL (e.g. https://...modal.run)"),
     dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
     no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction"),
 ) -> None:
-    """Package local agent trace files/folders and upload them to a live quail-ea web app."""
+    """Package local agent trace files/folders and upload them to a live autopsy web app."""
     import io
     import zipfile
 
@@ -172,8 +172,8 @@ def push_cmd(
 
 @app.command()
 def mcp() -> None:
-    """Run the quail-ea MCP server over stdio (used by the Claude Code plugin)."""
-    from quail_ea.mcp_server import main as mcp_main
+    """Run the autopsy MCP server over stdio (used by the Claude Code plugin)."""
+    from autopsy.mcp_server import main as mcp_main
 
     mcp_main()
 

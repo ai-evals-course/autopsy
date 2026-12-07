@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from quail_ea.importers.common import RawSpan, RawTrace
+from autopsy.importers.common import RawSpan, RawTrace
 
 
 def _as_str(val: Any) -> str:

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from quail_ea.importers import import_text_into_store, parse_text_payload
-from quail_ea.store import DatasetStore
+from autopsy.importers import import_text_into_store, parse_text_payload
+from autopsy.store import DatasetStore
 
 
 def test_claude_code_importer_and_secret_scrubbing(tmp_path: Path) -> None:
@@ -131,7 +131,7 @@ def test_codex_cursor_antigravity_and_zip_importers(tmp_path: Path) -> None:
     import io
     import zipfile
 
-    from quail_ea.importers import import_zip_bytes_into_store
+    from autopsy.importers import import_zip_bytes_into_store
 
     codex_lines = [
         {"type": "session_meta", "timestamp": "2026-12-06T12:00:00Z", "payload": {"id": "cx-1", "cwd": "/repo/api", "model": "gpt-5.4-codex"}},

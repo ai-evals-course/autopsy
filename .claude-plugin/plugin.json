@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
-  "name": "quail-ea",
-  "displayName": "Quail Error Analysis",
+  "name": "autopsy",
+  "displayName": "Autopsy",
   "version": "0.1.0",
   "description": "Error-analysis workbench for LLM and agent traces powered by Quail AI-SQL and LanceDB. Import dumped traces, write notes, run background Quail open coding, synthesize Axial Codes, compare traces, and explore in a trace-native web UI.",
   "author": {

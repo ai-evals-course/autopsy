@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from quail_ea.agent import propose_axial_codes_with_agent
-from quail_ea.config import Settings
-from quail_ea.demo_data import seed_demo_dataset
-from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
-from quail_ea.quail_exec import (
+from autopsy.agent import propose_axial_codes_with_agent
+from autopsy.config import Settings
+from autopsy.demo_data import seed_demo_dataset
+from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
+from autopsy.quail_exec import (
     QuailExecutor,
     normalize_axial_apply_row,
     normalize_divergence_row,
     normalize_open_code_row,
 )
-from quail_ea.store import DatasetStore
+from autopsy.store import DatasetStore
 
 
 @pytest.mark.asyncio

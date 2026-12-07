@@ -1,4 +1,4 @@
-"""FastAPI server for quail-ea: Datasette-style .json/.csv/.jsonl/.parquet URLs + SSE + SPA."""
+"""FastAPI server for autopsy: Datasette-style .json/.csv/.jsonl/.parquet URLs + SSE + SPA."""
 
 from __future__ import annotations
 
@@ -16,18 +16,18 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from quail_ea.agent import (
+from autopsy.agent import (
     ClaudeCodeAgentRunner,
     build_charts_payload,
     propose_axial_codes_with_agent,
 )
-from quail_ea.config import Settings, get_settings
-from quail_ea.demo_data import seed_demo_dataset
-from quail_ea.importers import import_text_into_store, import_zip_bytes_into_store
-from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
-from quail_ea.mosaic import MosaicDuckDBPool
-from quail_ea.quail_exec import QuailExecutor, is_ai_sql
-from quail_ea.schemas import (
+from autopsy.config import Settings, get_settings
+from autopsy.demo_data import seed_demo_dataset
+from autopsy.importers import import_text_into_store, import_zip_bytes_into_store
+from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
+from autopsy.mosaic import MosaicDuckDBPool
+from autopsy.quail_exec import QuailExecutor, is_ai_sql
+from autopsy.schemas import (
     AgentChatRequest,
     CreateAnnotationRequest,
     CreateAxialCodeRequest,
@@ -42,7 +42,7 @@ from quail_ea.schemas import (
     UpdateAnnotationRequest,
     UpdateAxialCodeRequest,
 )
-from quail_ea.store import StoreRegistry
+from autopsy.store import StoreRegistry
 
 
 def _serialize_rows(rows: list[dict[str, Any]], fmt: str, envelope: dict[str, Any] | None = None) -> Response:
@@ -107,7 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     agent = ClaudeCodeAgentRunner(cfg, loop)
     mosaic_pool = MosaicDuckDBPool()
 
-    app = FastAPI(title="quail-ea", version="0.1.0")
+    app = FastAPI(title="autopsy", version="0.1.0")
     app.state.settings = cfg
     app.state.registry = registry
     app.state.bus = bus
@@ -294,7 +294,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/v1/datasets/{dataset}/import-wildclaw")
     async def import_wildclaw(dataset: str, body: ImportWildClawRequest | None = None) -> dict[str, Any]:
-        from quail_ea.wildclaw import import_wildclawbench
+        from autopsy.wildclaw import import_wildclawbench
 
         req_body = body or ImportWildClawRequest()
         ds = registry.create_dataset(dataset)

@@ -75,14 +75,14 @@ export function AgentView({
         </h3>
         <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
           The Agent tab runs your local <code>claude</code> CLI with full conversation history (
-          <code>--resume</code>) and the <code>quail-ea</code> MCP server. No local{" "}
+          <code>--resume</code>) and the <code>autopsy</code> MCP server. No local{" "}
           <code>claude</code> binary was found on this host.
         </p>
-        <pre className="code-block" style={{ fontSize: 12 }}>{`# Run quail-ea locally (uses your existing Claude Code login & history):
-uv run quail-ea demo
+        <pre className="code-block" style={{ fontSize: 12 }}>{`# Run autopsy locally (uses your existing Claude Code login & history):
+uv run autopsy demo
 
 # Or drive this UI directly from Claude Code in your terminal:
-QUAIL_EA_URL="${window.location.origin}" claude --plugin-dir /path/to/quail-ea`}</pre>
+AUTOPSY_URL="${window.location.origin}" claude --plugin-dir /path/to/autopsy`}</pre>
       </div>
     );
   }
@@ -92,7 +92,7 @@ QUAIL_EA_URL="${window.location.origin}" claude --plugin-dir /path/to/quail-ea`}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span className="muted" style={{ fontSize: 13 }}>
           Backed by your local <code>claude</code> CLI with full multi-turn history and{" "}
-          <code>quail-ea</code> MCP tools.
+          <code>autopsy</code> MCP tools.
         </span>
         <div style={{ flex: 1 }} />
         {sessionId && (

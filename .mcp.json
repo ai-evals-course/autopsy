@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "quail-ea": {
+    "autopsy": {
       "command": "uvx",
-      "args": ["--from", "quail-ea", "quail-ea-mcp"]
+      "args": ["--from", "autopsy", "autopsy-mcp"]
     }
   }
 }

@@ -1,18 +1,18 @@
-"""Modal H100 GPU worker for quail-ea running real Quail AI-SQL (`qwen4-35b-a3b-fp8`).
+"""Modal H100 GPU worker for autopsy running real Quail AI-SQL (`qwen4-35b-a3b-fp8`).
 
-Exposes an authenticated HTTPS ASGI endpoint so a local `quail-ea serve` / `quail-ea demo`
+Exposes an authenticated HTTPS ASGI endpoint so a local `autopsy serve` / `autopsy demo`
 process on a MacBook or CPU machine can execute real Quail `AI.MAP`, `AI.CLASSIFY`, `AI.IF`,
 `AI.SCORE`, and `AI.EXTRACT` queries on Modal H100 GPUs with zero local CUDA install.
 
 Deploy once:
     modal deploy modal_worker/app.py
 
-Then point local quail-ea at the printed HTTPS URL:
-    QUAIL_EA_QUAIL_SERVER_TOKEN=<token> \\
-      uv run quail-ea demo --quail-endpoint https://<workspace>--quail-ea-gpu-quailworker-web.modal.run
+Then point local autopsy at the printed HTTPS URL:
+    AUTOPSY_QUAIL_SERVER_TOKEN=<token> \\
+      uv run autopsy demo --quail-endpoint https://<workspace>--autopsy-gpu-quailworker-web.modal.run
 
 Requires a Modal secret named `quail-service-token` containing:
-    - QUAIL_SERVER_TOKEN: bearer token shared with your local quail-ea process
+    - QUAIL_SERVER_TOKEN: bearer token shared with your local autopsy process
     - HF_TOKEN: Hugging Face token (optional for public checkpoints)
 """
 
@@ -26,7 +26,7 @@ from typing import Any
 
 import modal
 
-APP_NAME = "quail-ea-gpu"
+APP_NAME = "autopsy-gpu"
 DEFAULT_MODEL = os.environ.get("QUAIL_MODEL", "qwen4-35b-a3b-fp8")
 DEFAULT_DEVICE = os.environ.get("QUAIL_DEVICE", "h100-sxm")
 SCALEDOWN_S = 15 * 60
@@ -144,7 +144,7 @@ class QuailWorker:
         from fastapi import FastAPI, HTTPException, Request
         from fastapi.responses import StreamingResponse
 
-        api = FastAPI(title="quail-ea-gpu")
+        api = FastAPI(title="autopsy-gpu")
 
         def _auth(request: Request) -> None:
             expected = _expected_token()

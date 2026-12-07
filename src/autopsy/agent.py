@@ -1,9 +1,9 @@
-"""Local Claude Code CLI runner (`claude -p --resume <session_id>`) + chart builders for quail-ea.
+"""Local Claude Code CLI runner (`claude -p --resume <session_id>`) + chart builders for autopsy.
 
 Supports BOTH workflows seamlessly:
 1. Terminal Claude Code plugin (`claude --plugin-dir .`) driving the open web UI via MCP + SSE.
 2. Browser `Agent` tab delegating directly to the local `claude` CLI with full multi-turn
-   conversation history (`--resume <session_id>`) and our `quail-ea` MCP tools.
+   conversation history (`--resume <session_id>`) and our `autopsy` MCP tools.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from quail_ea.config import Settings
-from quail_ea.loop import ErrorAnalysisLoop
-from quail_ea.mosaic import build_mosaic_specs
-from quail_ea.store import DatasetStore
+from autopsy.config import Settings
+from autopsy.loop import ErrorAnalysisLoop
+from autopsy.mosaic import build_mosaic_specs
+from autopsy.store import DatasetStore
 
 
 def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
@@ -175,7 +175,7 @@ async def propose_axial_codes_with_agent(store: DatasetStore) -> list[dict[str, 
 
 
 class ClaudeCodeAgentRunner:
-    """Invokes the local `claude` CLI (`claude -p --resume <session_id>`) wired to `quail-ea-mcp`.
+    """Invokes the local `claude` CLI (`claude -p --resume <session_id>`) wired to `autopsy-mcp`.
 
     Preserves full native Claude Code multi-turn conversation history via `--resume`, and
     lets Claude drive the open web UI live via `ea_show_in_ui`, `ea_create_chart`, and `ea_pin_chart`.
@@ -188,7 +188,7 @@ class ClaudeCodeAgentRunner:
     @staticmethod
     def status() -> dict[str, Any]:
         claude_bin = shutil.which("claude")
-        mcp_bin = shutil.which("quail-ea-mcp")
+        mcp_bin = shutil.which("autopsy-mcp")
         return {
             "claude_cli_available": bool(claude_bin),
             "claude_path": claude_bin,
@@ -211,35 +211,35 @@ class ClaudeCodeAgentRunner:
                 "session_id": session_id,
                 "reply": (
                     "Local Claude Code CLI (`claude`) was not found on this server. "
-                    "Run `quail-ea serve` locally alongside Claude Code so the Agent tab and "
+                    "Run `autopsy serve` locally alongside Claude Code so the Agent tab and "
                     "your terminal Claude Code plugin share full conversation history and live UI control."
                 ),
                 "tool_calls": [],
             }
 
         origin = (server_origin or f"http://{self.settings.host}:{self.settings.port}").rstrip("/")
-        mcp_bin = shutil.which("quail-ea-mcp")
+        mcp_bin = shutil.which("autopsy-mcp")
         if mcp_bin:
             mcp_cmd = {"command": mcp_bin, "args": []}
         else:
-            mcp_cmd = {"command": "python3", "args": ["-m", "quail_ea.mcp_server"]}
+            mcp_cmd = {"command": "python3", "args": ["-m", "autopsy.mcp_server"]}
 
         mcp_config = {
             "mcpServers": {
-                "quail-ea": {
+                "autopsy": {
                     **mcp_cmd,
                     "env": {
-                        "QUAIL_EA_STORAGE_URI": self.settings.storage_uri,
-                        "QUAIL_EA_URL": origin,
+                        "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
+                        "AUTOPSY_URL": origin,
                     },
                 }
             }
         }
 
         context_prefix = (
-            f"[quail-ea context: dataset='{store.slug}'"
+            f"[autopsy context: dataset='{store.slug}'"
             + (f", currently viewing='{panel_path}'" if panel_path else "")
-            + ". Use the quail-ea MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
+            + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
             "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). When a chart helps answer the "
             "question, call ea_create_chart so it appears live in the UI and ask if the user wants to pin it.]\n\n"
         )
@@ -258,7 +258,7 @@ class ClaudeCodeAgentRunner:
             "--mcp-config",
             mcp_cfg_path,
             "--allowedTools",
-            "mcp__quail-ea__*",
+            "mcp__autopsy__*",
         ]
         if session_id:
             cmd.extend(["--resume", session_id])
@@ -268,7 +268,7 @@ class ClaudeCodeAgentRunner:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env={**os.environ, "QUAIL_EA_URL": origin},
+                env={**os.environ, "AUTOPSY_URL": origin},
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
         except asyncio.TimeoutError:

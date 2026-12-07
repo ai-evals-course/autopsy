@@ -1,4 +1,4 @@
-"""Configuration for quail-ea control plane, LanceDB storage, and Quail GPU execution."""
+"""Configuration for autopsy control plane, LanceDB storage, and Quail GPU execution."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="QUAIL_EA_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AUTOPSY_", env_file=".env", extra="ignore")
 
     # LanceDB storage root: local directory or s3://bucket/prefix
-    storage_uri: str = str(Path.home() / ".quail-ea")
+    storage_uri: str = str(Path.home() / ".autopsy")
 
     # Quail Server connection (Modal managed slot or remote self-hosted GPU box)
     quail_endpoint: str | None = None

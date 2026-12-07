@@ -1,12 +1,12 @@
-"""Realistic 60-trace SWE-bench-style multi-turn demo dataset for `quail-ea demo` and testing."""
+"""Realistic 60-trace SWE-bench-style multi-turn demo dataset for `autopsy demo` and testing."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from quail_ea.importers.common import RawSpan, RawTrace, normalize_raw_trace
-from quail_ea.store import DatasetStore
+from autopsy.importers.common import RawSpan, RawTrace, normalize_raw_trace
+from autopsy.store import DatasetStore
 
 _EXTRA_TASKS: list[tuple[str, str, str, str]] = [
     ("django__15202", "django/core/validators.py", "tests/validators/tests.py", "URLValidator raises ValueError on bracketed IPv6 hostnames"),

@@ -6,8 +6,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from quail_ea.config import Settings
-from quail_ea.server import create_app
+from autopsy.config import Settings
+from autopsy.server import create_app
 
 
 def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:

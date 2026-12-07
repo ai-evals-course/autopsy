@@ -1,9 +1,9 @@
 ---
 name: error-analysis
-description: Run a disciplined error-analysis loop over LLM/agent traces using quail-ea (LanceDB + Quail AI-SQL): import dumped traces, read failures, write notes, stream open codes, propose & merge Axial Codes, apply them across all traces with Quail, compare diverging runs, and create/pin charts to the live UI.
+description: Run a disciplined error-analysis loop over LLM/agent traces using autopsy (LanceDB + Quail AI-SQL): import dumped traces, read failures, write notes, stream open codes, propose & merge Axial Codes, apply them across all traces with Quail, compare diverging runs, and create/pin charts to the live UI.
 ---
 
-# Error Analysis Workflow with `quail-ea`
+# Error Analysis Workflow with `autopsy`
 
 Follow this loop whenever analyzing dumped agent or LLM traces:
 

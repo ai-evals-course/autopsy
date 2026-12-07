@@ -8,9 +8,9 @@ from typing import Any
 
 import httpx
 
-from quail_ea.importers.common import normalize_raw_trace
-from quail_ea.importers.openclaw import parse_openclaw_jsonl
-from quail_ea.store import DatasetStore
+from autopsy.importers.common import normalize_raw_trace
+from autopsy.importers.openclaw import parse_openclaw_jsonl
+from autopsy.store import DatasetStore
 
 HF_BASE = "https://huggingface.co/datasets/internlm/WildClawBench-Trajectories/resolve/main"
 

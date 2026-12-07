@@ -15,7 +15,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.ipc as ipc
 
-from quail_ea.config import Settings
+from autopsy.config import Settings
 
 AI_FUNC_PATTERN = re.compile(
     r"\bAI\.(IF|SCORE|CLASSIFY|EXTRACT|EXTRACT_SPAN|MAP|PARSE_DOCUMENT|PDF_PAGES|IMAGE|SAE_FEATURES)\b"
@@ -70,7 +70,7 @@ def parse_ai_open_code_text(text: str, default_turn: int = 0) -> tuple[str, int,
 
 
 def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Normalize a raw Quail SQL row (AI.MAP / AI.CLASSIFY) into quail-ea's open-code schema."""
+    """Normalize a raw Quail SQL row (AI.MAP / AI.CLASSIFY) into autopsy's open-code schema."""
     if "state" in row and "raw_code" in row:
         return row
 

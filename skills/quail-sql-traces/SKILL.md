@@ -1,9 +1,9 @@
 ---
 name: quail-sql-traces
-description: Write efficient DataFusion and Quail AI-SQL queries over quail-ea LanceDB tables (`traces`, `spans`, `codes`, `axial_codes`, `trace_axial_codes`, `behavior_traces`, `failed_traces`).
+description: Write efficient DataFusion and Quail AI-SQL queries over autopsy LanceDB tables (`traces`, `spans`, `codes`, `axial_codes`, `trace_axial_codes`, `behavior_traces`, `failed_traces`).
 ---
 
-# Querying `quail-ea` Traces with Quail SQL
+# Querying `autopsy` Traces with Quail SQL
 
 - **Plain SQL (0 GPU):** Queries without `AI.*` execute instantly on CPU via Apache DataFusion directly over LanceDB tables (`traces`, `spans`, `annotations`, `codes`, `axial_codes`, `trace_axial_codes`, `trace_comparisons`).
 - **Keep leak-free views separate:**

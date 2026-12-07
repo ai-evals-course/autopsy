@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from quail_ea import mcp_server
-from quail_ea.demo_data import seed_demo_dataset
-from quail_ea.store import StoreRegistry
+from autopsy import mcp_server
+from autopsy.demo_data import seed_demo_dataset
+from autopsy.store import StoreRegistry
 
 
 def test_claude_plugin_manifest_valid() -> None:
     root = Path(__file__).resolve().parents[1]
     manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text())
-    assert manifest["name"] == "quail-ea"
+    assert manifest["name"] == "autopsy"
     assert (root / ".mcp.json").exists()
     assert (root / "skills" / "error-analysis" / "SKILL.md").exists()
     assert (root / "skills" / "quail-sql-traces" / "SKILL.md").exists()

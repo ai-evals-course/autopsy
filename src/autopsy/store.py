@@ -1,4 +1,4 @@
-"""LanceDB + Apache DataFusion storage layer for quail-ea."""
+"""LanceDB + Apache DataFusion storage layer for autopsy."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import datafusion
 import lancedb
 import pyarrow as pa
 
-from quail_ea.schemas import (
+from autopsy.schemas import (
     ANNOTATIONS_SCHEMA,
     AXIAL_CODES_SCHEMA,
     CODES_SCHEMA,

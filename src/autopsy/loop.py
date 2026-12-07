@@ -10,9 +10,9 @@ from typing import Any
 
 import pyarrow as pa
 
-from quail_ea.config import Settings
-from quail_ea.quail_exec import ExplainSummary, QuailExecutor
-from quail_ea.store import DatasetStore, utc_now
+from autopsy.config import Settings
+from autopsy.quail_exec import ExplainSummary, QuailExecutor
+from autopsy.store import DatasetStore, utc_now
 
 
 def compute_structural_divergence(left_detail: dict[str, Any], right_detail: dict[str, Any]) -> int:

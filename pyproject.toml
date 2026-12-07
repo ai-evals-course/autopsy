@@ -1,7 +1,7 @@
 [project]
-name = "quail-ea"
+name = "autopsy"
 version = "0.1.0"
-description = "Quail error-analysis workbench and Claude Code plugin backed by LanceDB and Quail AI-SQL"
+description = "Error-analysis workbench and Claude Code plugin for LLM and agent traces, powered by LanceDB and Quail AI-SQL"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
@@ -39,15 +39,15 @@ dev = [
 quail-engine = { git = "https://github.com/fsdatalab/quail.git", branch = "main" }
 
 [project.scripts]
-quail-ea = "quail_ea.cli:app"
-quail-ea-mcp = "quail_ea.mcp_server:main"
+autopsy = "autopsy.cli:app"
+autopsy-mcp = "autopsy.mcp_server:main"
 
 [build-system]
 requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/quail_ea"]
+packages = ["src/autopsy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
