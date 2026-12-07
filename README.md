@@ -9,16 +9,18 @@ Install Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+, then 
 ```bash
 git clone https://github.com/ai-evals-course/error-analysis-plugin-quail.git
 cd error-analysis-plugin-quail
-uv sync --extra dev
+./tools/install.sh
 cd web && npm install && npm run build && cd ..
-uv run autopsy demo
+uv run --no-sync autopsy demo
 ```
+
+`tools/install.sh` installs `autopsy` and `quail-engine` from `fsdatalab/quail` `main` using Quail's prebuilt `_quail_native` Rust wheel. Run `./tools/install.sh --compile` (or `uv sync --extra dev`) instead to compile `_quail_native` from source with Rust.
 
 The demo downloads 60 graded traces (3 models across 20 shared tasks) from [`internlm/WildClawBench-Trajectories`](https://huggingface.co/datasets/internlm/WildClawBench-Trajectories) and starts the local web UI at `http://127.0.0.1:8420`. Pass `--runs all --tasks 60` to download all 720 traces across all 12 models.
 
-## Connect a Quail GPU Server
+## Run Quail on a GPU
 
-Local CPU mode runs a deterministic simulator for browsing and testing. Connect a remote Quail GPU server to execute real Quail AI functions (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) for open coding (assigning free-form failure labels to traces), axial coding (grouping open codes into reusable failure categories), and pairwise trace divergence. Your laptop needs no CUDA GPU or local `quail-engine` installation because `autopsy` streams Arrow data directly to the remote Quail GPU server.
+On a CUDA GPU machine (H100, B200, RTX PRO 6000, or L40S), `autopsy` opens a local in-process `quail.Session` automatically with no extra flags. On a CPU laptop, `autopsy` uses a deterministic simulator until you pass `--quail-endpoint` for a remote Quail GPU server. Connecting a GPU runs real Quail AI functions (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) for open coding (assigning free-form failure labels to traces), axial coding (grouping open codes into reusable failure categories), and pairwise trace divergence.
 
 ### Option 1: Modal H100 Worker
 

@@ -24,7 +24,7 @@ export const api = {
     req<{
       status: string;
       storage_uri: string;
-      backend: "quail-flight" | "quail-modal-http" | "local-sim";
+      backend: "quail-local" | "quail-flight" | "quail-modal-http" | "local-sim";
       quail_endpoint: string;
       quail_model: string;
       quail_device: string;

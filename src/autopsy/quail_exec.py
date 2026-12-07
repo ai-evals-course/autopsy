@@ -266,17 +266,45 @@ class QuailFlightClient:
 
 
 class QuailExecutor:
-    """Dispatches AI-SQL queries to a real Quail GPU server (gRPC Arrow Flight or Modal HTTPS).
+    """Dispatches AI-SQL queries to Quail (local GPU Session, Arrow Flight gRPC, or Modal HTTPS).
 
-    - `grpc://...` / `grpc+tls://...` -> pure-Python Arrow Flight client (`quail-server` on GPU box)
+    - `grpc://...` / `grpc+tls://...` -> Arrow Flight gRPC (`quail-server` on remote GPU box)
     - `https://...` / `http://...` -> Modal H100 ASGI worker (`modal_worker/app.py`)
-    - unset -> deterministic local CPU simulator for offline tests & UI preview (clearly labeled `local-sim`)
+    - local CUDA GPU + `quail` installed -> in-process `quail.Session` (`quail-local`)
+    - CPU-only fallback -> deterministic dev simulator (`local-sim`)
     """
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._active_flight_clients: dict[str, QuailFlightClient] = {}
         self._cancel_flags: set[str] = set()
+        self._local_session: Any | None = None
+
+    @staticmethod
+    def _has_local_cuda_quail() -> bool:
+        import shutil
+
+        if os.environ.get("AUTOPSY_FORCE_LOCAL_SIM") == "1":
+            return False
+        try:
+            import quail  # noqa: F401
+        except ImportError:
+            return False
+        if os.environ.get("AUTOPSY_QUAIL_LOCAL") == "1":
+            return True
+        return shutil.which("nvidia-smi") is not None
+
+    def _get_local_session(self) -> Any:
+        if self._local_session is None:
+            import quail
+
+            cfg = quail.EngineConfig(
+                model=self.settings.quail_model,
+                device=self.settings.quail_device,
+            )
+            self._local_session = quail.Session(config=cfg)
+            self._local_session.__enter__()
+        return self._local_session
 
     @property
     def backend_mode(self) -> str:
@@ -285,6 +313,8 @@ class QuailExecutor:
             return "quail-flight"
         if ep.startswith("http://") or ep.startswith("https://"):
             return "quail-modal-http"
+        if self._has_local_cuda_quail():
+            return "quail-local"
         return "local-sim"
 
     @property
@@ -364,6 +394,23 @@ class QuailExecutor:
                 model=self.settings.quail_model,
                 device=self.settings.quail_device,
                 backend="quail-modal-http",
+            )
+
+        if self.backend_mode == "quail-local":
+            session = self._get_local_session()
+            for name, tbl in tables.items():
+                id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                session.register(name, tbl, id_col=id_col)
+            plan_text = str(session.sql(sql).explain())
+            return ExplainSummary(
+                plan_text=plan_text,
+                estimated_rows=target_rows,
+                estimated_tokens=target_rows * 1400,
+                estimated_wall_s=round(max(0.2, target_rows * 0.015), 2),
+                estimated_usd=round(target_rows * 0.000013, 5),
+                model=self.settings.quail_model,
+                device=self.settings.quail_device,
+                backend="quail-local",
             )
 
         # Deterministic CPU dry-run estimate
@@ -544,6 +591,33 @@ class QuailExecutor:
                         }
                         if normalized or frame.get("type") == "report":
                             yield normalized, metrics
+            return
+
+        # ── Mode 2b: Real in-process Quail Session on local CUDA GPU ──
+        if self.backend_mode == "quail-local":
+            session = self._get_local_session()
+            for name, tbl in tables.items():
+                id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                await asyncio.to_thread(session.register, name, tbl, id_col=id_col)
+            query = await asyncio.to_thread(session.sql, sql)
+            reader = await asyncio.to_thread(query.execute_stream, batch_rows=batch_rows)
+            while True:
+                if query_id in self._cancel_flags:
+                    return
+                try:
+                    batch = await asyncio.to_thread(reader.read_next_batch)
+                except StopIteration:
+                    break
+                raw_rows = batch.to_pylist()
+                if not raw_rows:
+                    continue
+                normalized = self._normalize_batch(raw_rows, task_kind, ctx)
+                yield normalized, {
+                    "wall_s": round(time.monotonic() - t0, 3),
+                    "backend": "quail-local",
+                    "model": self.settings.quail_model,
+                    "device": self.settings.quail_device,
+                }
             return
 
         # ── Mode 3: Deterministic CPU dev simulator (offline tests & UI preview when no GPU connected) ──

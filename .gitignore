@@ -9,4 +9,5 @@ dist/
 .env.local
 .DS_Store
 quail-server-data/
+.quail-main/
 *.tsbuildinfo

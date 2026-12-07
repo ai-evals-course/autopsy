@@ -156,3 +156,59 @@ def test_real_quail_ai_sql_result_normalization() -> None:
     assert div["semantic_div_turn"] == 4
     assert div["structural_div_turn"] == 4
 
+
+def test_compiled_queries_plan_in_real_quail_rust_planner() -> None:
+    """Verify all compiled AI-SQL queries pass real Quail Rust/DataFusion planning on qwen4-35b-a3b-fp8."""
+    import pyarrow as pa
+    quail = pytest.importorskip("quail")
+    from autopsy.loop import PromptCompiler
+
+    compiler = PromptCompiler()
+    cfg = quail.EngineConfig(model="qwen4-35b-a3b-fp8", device="h100-sxm")
+    with quail.Session(config=cfg) as session:
+        session.register(
+            "failed_traces",
+            pa.table({"trace_id": ["tr_1"], "outcome_text": ["[TURN 1] test failed"]}),
+            id_col="trace_id",
+        )
+        session.register(
+            "coding_windows",
+            pa.table({"trace_id": ["tr_1"], "span_window": ["[OPEN CODE] edits_test_skip"]}),
+            id_col="trace_id",
+        )
+        session.register(
+            "trace_pairs",
+            pa.table({
+                "task_id": ["t1"],
+                "left_trace_id": ["tr_f"],
+                "right_trace_id": ["tr_p"],
+                "pair_text": ["[FAIL] skipped\n[PASS] fixed"],
+            }),
+            id_col="task_id",
+        )
+
+        # 1. Cold-start AI.MAP
+        p1 = str(session.sql(compiler.compile_open_coding([], [])["compiled_sql"]).explain())
+        assert "ai_map" in p1
+
+        # 2. Fused AI.CLASSIFY + conditional AI.MAP with shared KV pipeline
+        p2 = str(
+            session.sql(
+                compiler.compile_open_coding([], ["edits_test_skip", "blind_retry_loop"])["compiled_sql"]
+            ).explain()
+        )
+        assert "ai-classify:0 -> ai-map:0" in p2
+
+        # 3. Fused multi-AI.IF axial apply with KV rewind
+        ax_sql = compiler.compile_axial_apply([
+            {"slug": "masked_test_failure", "name": "Masked Test Failure", "definition": "Skips tests", "status": "active"},
+            {"slug": "blind_retry_loop", "name": "Blind Retry Loop", "definition": "Repeats errors", "status": "active"},
+        ])
+        p3 = str(session.sql(ax_sql).explain())
+        assert "KV rewind=on" in p3
+
+        # 4. Pairwise semantic divergence AI.MAP
+        p4 = str(session.sql(compiler.compile_semantic_divergence()).explain())
+        assert "ai_map" in p4
+
+

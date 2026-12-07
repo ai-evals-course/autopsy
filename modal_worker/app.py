@@ -60,21 +60,29 @@ CACHE_ENV = {
 
 INSTALL_QUAIL_FROM_MAIN = f"""
 set -euo pipefail
-git clone --depth 1 --branch {QUAIL_BRANCH} {QUAIL_REPO_URL} /opt/quail
+git clone --depth 15 --branch {QUAIL_BRANCH} {QUAIL_REPO_URL} /opt/quail
 cd /opt/quail
+MATCHED=""
+for rev in $(git rev-list --max-count=10 origin/{QUAIL_BRANCH}); do
+  git checkout -q "$rev"
+  KEY="$(python /opt/quail/tools/native_key.py)"
+  WHEEL_URL="{QUAIL_NATIVE_WHEELS_URL}/quail_native-${{KEY}}-linux-x86_64.whl"
+  if curl -fsSL -o /tmp/quail_native.whl "$WHEEL_URL" 2>/dev/null; then
+    MATCHED="$rev"
+    break
+  fi
+done
 # Install locked Python runtime dependencies + vLLM plugin from fsdatalab/quail@main (not PyPI)
 uv export --no-hashes --no-dev --no-emit-project -o /tmp/quail-reqs.txt
 uv pip install --system -r /tmp/quail-reqs.txt
 if [ -d /opt/quail/quail/deploy/vllm_plugin ]; then
   uv pip install --system /opt/quail/quail/deploy/vllm_plugin
 fi
-# Install _quail_native from CI prebuilt wheel for this main commit (fallback: maturin compile)
-KEY="$(python /opt/quail/tools/native_key.py)"
-WHEEL_URL="{QUAIL_NATIVE_WHEELS_URL}/quail_native-${{KEY}}-linux-x86_64.whl"
-if curl -fsSL -o /tmp/quail_native.whl "$WHEEL_URL"; then
+if [ -n "$MATCHED" ]; then
   python -c "import sysconfig, zipfile; w=zipfile.ZipFile('/tmp/quail_native.whl'); w.extractall(sysconfig.get_paths()['platlib'], [n for n in w.namelist() if n.startswith('_quail_native/')])"
   rm -f /tmp/quail_native.whl
 else
+  git checkout -q origin/{QUAIL_BRANCH}
   curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   export PATH="$HOME/.cargo/bin:$PATH"
   uv pip install --system "maturin>=1.10,<2"

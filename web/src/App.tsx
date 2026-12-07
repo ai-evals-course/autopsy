@@ -55,7 +55,7 @@ export default function App() {
   const [showRunSql, setShowRunSql] = useState(false);
   const [stoppingRun, setStoppingRun] = useState(false);
   const [health, setHealth] = useState<{
-    backend: "quail-flight" | "quail-modal-http" | "local-sim";
+    backend: "quail-local" | "quail-flight" | "quail-modal-http" | "local-sim";
     quail_endpoint: string;
     quail_model: string;
     quail_device: string;

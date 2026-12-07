@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "quail-engine",
     "lancedb>=0.21.0",
     "pyarrow>=18.0.0",
     "datafusion>=43.0.0",
@@ -23,9 +24,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-quail = [
-    "quail-engine",
-]
 modal = [
     "modal>=0.70.0",
 ]
