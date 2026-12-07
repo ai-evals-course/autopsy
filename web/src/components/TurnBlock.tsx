@@ -22,16 +22,18 @@ export function TurnBlock({
   turn,
   highlighted,
   compareRole,
+  showInlineEvidenceTag = true,
 }: {
   turn: TurnItem;
   highlighted?: boolean;
   compareRole?: "shared" | "divergence-start" | "diverged";
+  showInlineEvidenceTag?: boolean;
 }) {
   const cls = [
     "turn-block",
     compareRole === "divergence-start"
       ? "divergence-start"
-      : turn.is_evidence
+      : showInlineEvidenceTag && turn.is_evidence
         ? "evidence"
         : highlighted
           ? "highlighted"
@@ -51,11 +53,8 @@ export function TurnBlock({
         <span className="mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-em)" }}>
           Turn {turn.turn} · {turn.role}
         </span>
-        {turn.is_evidence && (
-          <span className="chip chip-plum chip-static">Quail evidence turn</span>
-        )}
-        {turn.has_error && (
-          <span className="chip active chip-static">tool error</span>
+        {showInlineEvidenceTag && turn.is_evidence && turn.evidence_label && (
+          <span className="chip chip-plum chip-static">{turn.evidence_label}</span>
         )}
       </div>
 

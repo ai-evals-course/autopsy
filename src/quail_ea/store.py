@@ -422,12 +422,27 @@ class DatasetStore:
         except Exception:
             timeline = []
 
-        ev_turns = {a["evidence_turn"] for a in t_axials if a.get("evidence_turn")}
-        if code_row and code_row.get("evidence_turn"):
-            ev_turns.add(code_row["evidence_turn"])
+        ev_details: dict[int, tuple[str, str]] = {}
+        if code_row and code_row.get("evidence_turn") and code_row.get("raw_code"):
+            rc = code_row["raw_code"]
+            prefix = "Starting point of " if ("loop" in rc or "thrash" in rc) else ""
+            ev_details[code_row["evidence_turn"]] = (
+                f"{prefix}{rc}",
+                code_row.get("explanation") or code_row.get("evidence_quote") or "",
+            )
+        for a in t_axials:
+            if a.get("evidence_turn") and a["evidence_turn"] not in ev_details:
+                slug = a["slug"]
+                prefix = "Starting point of " if ("loop" in slug or "thrash" in slug) else ""
+                ev_details[a["evidence_turn"]] = (
+                    f"{prefix}{a['name']}",
+                    a.get("evidence_quote") or "",
+                )
+        ev_turns = set(ev_details.keys())
         for seg in timeline:
             if seg.get("turn") in ev_turns:
                 seg["kind"] = "evidence"
+                seg["label"] = ev_details[seg["turn"]][0]
 
         # Group spans into clean sequential turns 1..N (never skipping turns!)
         turns_map: dict[int, list[dict[str, Any]]] = {}
@@ -443,6 +458,7 @@ class DatasetStore:
             )
             has_err = any(s.get("is_error") for s in turn_spans)
             is_ev = tn in ev_turns
+            ev_lbl, ev_expl = ev_details.get(tn, ("", ""))
             kind = "evidence" if is_ev else ("error" if has_err else ("tool" if any(s["kind"] in ("tool_call", "tool_result") for s in turn_spans) else "normal"))
             turns.append(
                 {
@@ -450,6 +466,8 @@ class DatasetStore:
                     "role": role,
                     "kind": kind,
                     "is_evidence": is_ev,
+                    "evidence_label": ev_lbl,
+                    "evidence_explanation": ev_expl,
                     "has_error": has_err,
                     "spans": turn_spans,
                 }

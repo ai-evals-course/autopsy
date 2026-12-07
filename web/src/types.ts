@@ -65,6 +65,8 @@ export interface TurnItem {
   role: string;
   kind: "normal" | "tool" | "error" | "evidence";
   is_evidence: boolean;
+  evidence_label?: string;
+  evidence_explanation?: string;
   has_error: boolean;
   spans: SpanItem[];
 }

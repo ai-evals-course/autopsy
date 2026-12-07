@@ -22,8 +22,10 @@ export function TraceReaderView({
   const [detail, setDetail] = useState<TraceDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [allNotes, setAllNotes] = useState<AnnotationItem[]>([]);
+  const [composingTurn, setComposingTurn] = useState<number | null>(null);
   const [noteText, setNoteText] = useState("");
   const [focusTurn, setFocusTurn] = useState<number | null>(initialFocusTurn ?? null);
+  const [showAllNotes, setShowAllNotes] = useState(false);
   const [promptSql, setPromptSql] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
@@ -45,15 +47,18 @@ export function TraceReaderView({
 
   useEffect(() => {
     setFocusTurn(initialFocusTurn ?? null);
+    setComposingTurn(null);
+    setNoteText("");
     void load();
   }, [dataset, traceId, initialFocusTurn]);
 
-  const handleSaveNote = async () => {
+  const handleSaveNote = async (turnNumber: number) => {
     if (!noteText.trim()) return;
     setSaving(true);
     try {
-      await api.addAnnotation(dataset, traceId, noteText.trim(), focusTurn ?? 0);
+      await api.addAnnotation(dataset, traceId, noteText.trim(), turnNumber);
       setNoteText("");
+      setComposingTurn(null);
       await load();
     } finally {
       setSaving(false);
@@ -78,9 +83,11 @@ export function TraceReaderView({
   if (!detail) return <p className="muted">Loading trace {traceId}…</p>;
 
   const partner = detail.compare_candidates[0];
+  const unanchoredNotes = detail.annotations.filter((a) => !a.turn_number);
 
   return (
     <div>
+      {/* Clean single trace header bar */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         <button className="btn btn-sm btn-ghost" onClick={onBack}>
           &larr; All traces
@@ -93,13 +100,19 @@ export function TraceReaderView({
           {(detail.duration_ms / 1000).toFixed(1)} s
         </span>
         {detail.open_code_state === "uncoded" ? (
-          <span className="chip chip-warn chip-static">uncoded (queued)</span>
+          <span className="chip chip-warn chip-static">uncoded</span>
         ) : detail.open_code_state === "no_issue" ? (
           <span className="chip chip-pass chip-static">no issue</span>
         ) : (
-          <span className="chip chip-static mono">{detail.open_code}</span>
+          <span className="chip chip-plum chip-static mono">{detail.open_code}</span>
         )}
         <div style={{ flex: 1 }} />
+        <button
+          className="btn btn-sm btn-ghost"
+          onClick={() => setShowAllNotes((v) => !v)}
+        >
+          Dataset notes ({allNotes.length})
+        </button>
         {partner && (
           <button
             className="btn btn-sm"
@@ -110,7 +123,8 @@ export function TraceReaderView({
         )}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
+      {/* Interactive turn sparkline */}
+      <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 14 }}>
         <TurnSparkline
           segments={detail.span_timeline}
           highlightedTurn={focusTurn}
@@ -119,137 +133,195 @@ export function TraceReaderView({
             document.getElementById(`turn-${t}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
           }}
         />
-        <div style={{ marginLeft: "auto", display: "flex", gap: 12, fontSize: 11.5 }} className="muted">
+        <div style={{ marginLeft: "auto", display: "flex", gap: 14, fontSize: 11.5 }} className="muted">
+          <span>Hover any turn to add a note on the left</span>
           <span>
             <span className="status-dot" style={{ background: "#c41230" }} />
-            tool error
+            non-zero exit
           </span>
           <span>
             <span className="status-dot" style={{ background: "#8a3d7c" }} />
-            Quail evidence turn
+            {detail.open_code || "open code anchor"}
           </span>
         </div>
       </div>
 
-      <div className="reader-grid">
-        <div>
-          {detail.turns.map((turn) => (
-            <TurnBlock key={turn.turn} turn={turn} highlighted={focusTurn === turn.turn} />
-          ))}
-        </div>
-
-        <aside className="side-pane">
-          <h3 className="serif" style={{ margin: "0 0 8px", fontSize: 16 }}>
-            Notes on {detail.trace_id}
-          </h3>
-          <textarea
-            rows={3}
-            style={{ width: "100%" }}
-            value={noteText}
-            onChange={(e) => setNoteText(e.target.value)}
-            placeholder="Write what went wrong in plain English…"
-          />
-          <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
-            <button className="btn btn-primary btn-sm" disabled={saving} onClick={handleSaveNote}>
-              {saving ? "Saving…" : "Save note"}
+      {/* Collapsible dataset-wide notes drawer when requested */}
+      {showAllNotes && (
+        <div className="filter-box" style={{ marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <span className="filter-label" style={{ margin: 0 }}>
+              All notes in {dataset} ({allNotes.length})
+            </span>
+            <button className="btn btn-sm btn-ghost" onClick={() => setShowAllNotes(false)}>
+              Hide
             </button>
-            {focusTurn && (
-              <span className="mono soft" style={{ fontSize: 11.5 }}>
-                anchored to T{focusTurn}
-              </span>
-            )}
           </div>
-
-          <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
-            {detail.annotations.length === 0 ? (
-              <span className="soft" style={{ fontSize: 12.5 }}>
-                No notes on this trace yet.
-              </span>
-            ) : (
-              detail.annotations.map((ann) => (
-                <div
-                  key={ann.annotation_id}
-                  style={{
-                    padding: "8px 10px",
-                    borderLeft: "2px solid var(--crimson)",
-                    background: "var(--subtle)",
-                    fontSize: 12.5,
-                  }}
-                >
-                  <div>{ann.note_text}</div>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginTop: 6,
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {allNotes.map((n) => (
+              <div
+                key={n.annotation_id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  gap: 10,
+                  padding: "4px 0",
+                  borderBottom: "1px solid var(--border-subtle)",
+                }}
+              >
+                <div style={{ fontSize: 12.5 }}>
+                  <button
+                    className="btn-ghost mono"
+                    style={{ padding: 0, border: 0, cursor: "pointer", fontSize: 11.5, color: "var(--crimson)", marginRight: 8 }}
+                    onClick={() => {
+                      setShowAllNotes(false);
+                      onOpenTrace(n.trace_id, n.turn_number || undefined);
                     }}
                   >
-                    <span className="mono soft" style={{ fontSize: 11 }}>
-                      {ann.turn_number ? `Turn ${ann.turn_number}` : "Trace note"}
-                    </span>
-                    <button
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => handleDeleteNote(ann.annotation_id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "16px 0" }} />
-
-          <p className="muted" style={{ fontSize: 12.5, margin: "0 0 8px" }}>
-            Quail auto-codes remaining uncoded traces in the background using{" "}
-            <strong style={{ color: "var(--ink-em)" }}>{allNotes.length} notes</strong> across this
-            dataset.
-          </p>
-
-          <details>
-            <summary>Manage all {allNotes.length} notes</summary>
-            <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-              {allNotes.map((n) => (
-                <div
-                  key={n.annotation_id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    paddingBottom: 6,
-                    borderBottom: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <div>
-                    <button
-                      className="btn-ghost mono"
-                      style={{ padding: 0, border: 0, cursor: "pointer", fontSize: 11.5, color: "var(--crimson)" }}
-                      onClick={() => onOpenTrace(n.trace_id, n.turn_number || undefined)}
-                    >
-                      {n.trace_id}
-                      {n.turn_number ? ` · T${n.turn_number}` : ""}
-                    </button>
-                    <div style={{ fontSize: 12, color: "var(--ink)" }}>{n.note_text}</div>
-                  </div>
-                  <button
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => handleDeleteNote(n.annotation_id)}
-                  >
-                    Delete
+                    {n.trace_id}
+                    {n.turn_number ? ` · T${n.turn_number}` : ""}
                   </button>
+                  {n.note_text}
                 </div>
-              ))}
-              <details>
-                <summary>Advanced: inspect Quail AI.MAP query</summary>
-                <pre className="code-block" style={{ marginTop: 8, fontSize: 11 }}>
-                  {promptSql}
-                </pre>
-              </details>
-            </div>
+                <button className="btn btn-sm btn-ghost" onClick={() => handleDeleteNote(n.annotation_id)}>
+                  Delete
+                </button>
+              </div>
+            ))}
+          </div>
+          <details style={{ marginTop: 10 }}>
+            <summary>Inspect compiled Quail AI.MAP query</summary>
+            <pre className="code-block" style={{ marginTop: 8, fontSize: 11 }}>
+              {promptSql}
+            </pre>
           </details>
-        </aside>
+        </div>
+      )}
+
+      {/* Trace-level notes (if any were added without a turn number) */}
+      {unanchoredNotes.length > 0 && (
+        <div style={{ marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+          {unanchoredNotes.map((ann) => (
+            <div key={ann.annotation_id} className="nb-note-card" style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+              <span>{ann.note_text}</span>
+              <button className="nb-note-del" style={{ opacity: 1 }} onClick={() => handleDeleteNote(ann.annotation_id)}>
+                Delete
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Jupyter-notebook-style sequential turns with LEFT-margin in-situ open codes & notes */}
+      <div>
+        {detail.turns.map((turn) => {
+          const turnNotes = detail.annotations.filter((a) => a.turn_number === turn.turn);
+          const isComposing = composingTurn === turn.turn;
+
+          return (
+            <div className="nb-row" key={turn.turn}>
+              {/* LEFT MARGIN GUTTER: Quail open code + analyst notes + hover "+ Note" trigger */}
+              <div className="nb-gutter">
+                {turn.is_evidence && turn.evidence_label && (
+                  <div className="nb-note-card quail-code">
+                    <div className="mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--plum)" }}>
+                      {turn.evidence_label}
+                    </div>
+                    {turn.evidence_explanation && (
+                      <div style={{ fontSize: 11.5, color: "var(--ink)", marginTop: 2 }}>
+                        {turn.evidence_explanation}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {turnNotes.map((ann) => (
+                  <div key={ann.annotation_id} className="nb-note-card">
+                    <div>{ann.note_text}</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+                      <span className="mono soft" style={{ fontSize: 10.5 }}>
+                        note · T{turn.turn}
+                      </span>
+                      <button
+                        className="nb-note-del"
+                        onClick={() => handleDeleteNote(ann.annotation_id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {isComposing ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <textarea
+                      autoFocus
+                      rows={3}
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                          void handleSaveNote(turn.turn);
+                        } else if (e.key === "Escape") {
+                          setComposingTurn(null);
+                          setNoteText("");
+                        }
+                      }}
+                      placeholder={`Note on Turn ${turn.turn}…`}
+                      style={{ width: "100%", fontSize: 12 }}
+                    />
+                    <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          setComposingTurn(null);
+                          setNoteText("");
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        disabled={saving || !noteText.trim()}
+                        onClick={() => void handleSaveNote(turn.turn)}
+                      >
+                        {saving ? "Saving…" : "Save"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    className="nb-add-btn"
+                    onClick={() => {
+                      setComposingTurn(turn.turn);
+                      setNoteText("");
+                    }}
+                  >
+                    + Note
+                  </button>
+                )}
+              </div>
+
+              {/* MAIN NOTEBOOK CELL */}
+              <div
+                className={[
+                  "nb-cell",
+                  turn.is_evidence ? "is-evidence" : "",
+                  focusTurn === turn.turn ? "is-highlighted" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <TurnBlock
+                  turn={turn}
+                  highlighted={false}
+                  showInlineEvidenceTag={false}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

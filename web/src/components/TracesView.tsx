@@ -166,7 +166,7 @@ export function TracesView({
         <thead>
           <tr>
             <th style={{ width: 32 }}></th>
-            <th>Trace &amp; Turns (click any bar · red = error · purple = evidence)</th>
+            <th>Trace &amp; Turns (click any bar · red = non-zero exit · purple = code anchor)</th>
             <th>Open Code</th>
             <th>Axial Codes</th>
             <th style={{ textAlign: "right" }}></th>

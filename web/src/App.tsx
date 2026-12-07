@@ -131,7 +131,16 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <span className="brand-mark">quail-ea</span>
-        <select value={dataset} onChange={(e) => { setDataset(e.target.value); setOpenTraceId(null); setComparePair(null); }}>
+        <span className="soft">/</span>
+        <select
+          className="dataset-select"
+          value={dataset}
+          onChange={(e) => {
+            setDataset(e.target.value);
+            setOpenTraceId(null);
+            setComparePair(null);
+          }}
+        >
           {datasets.length === 0 && <option value="swe-bench-qwen">swe-bench-qwen</option>}
           {datasets.map((d) => (
             <option key={d.slug} value={d.slug}>
@@ -139,7 +148,7 @@ export default function App() {
             </option>
           ))}
         </select>
-        <button className="btn btn-sm" onClick={() => setUploadOpen(true)}>
+        <button className="btn btn-ghost btn-sm" onClick={() => setUploadOpen(true)}>
           Upload traces
         </button>
         {traceData && traceData.total_dataset_traces === 0 && (
@@ -149,13 +158,13 @@ export default function App() {
         )}
         <div style={{ flex: 1 }} />
         <button className="btn btn-sm btn-primary" disabled={codingBusy} onClick={handleStartCoding}>
-          {codingBusy ? "Coding…" : "Run Open Coding"}
+          {codingBusy ? "Coding…" : "Run open coding"}
         </button>
         <button
-          className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : ""}`}
+          className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : "btn-ghost"}`}
           onClick={() => setLiveDrawerOpen(!liveDrawerOpen)}
         >
-          Live Open Codes ({openCodes.length})
+          Open codes ({openCodes.length})
         </button>
       </header>
 
