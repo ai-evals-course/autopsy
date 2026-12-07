@@ -16,7 +16,11 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from quail_ea.agent import ClaudeCodeAgentRunner, build_charts_payload, propose_axial_codes_with_agent
+from quail_ea.agent import (
+    ClaudeCodeAgentRunner,
+    build_charts_payload,
+    propose_axial_codes_with_agent,
+)
 from quail_ea.config import Settings, get_settings
 from quail_ea.demo_data import seed_demo_dataset
 from quail_ea.importers import import_text_into_store, import_zip_bytes_into_store
