@@ -2675,7 +2675,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.25.0" },
     { name = "python-multipart", specifier = ">=0.0.17" },
-    { name = "quail-engine", extras = ["server"], marker = "extra == 'quail'" },
+    { name = "quail-engine", marker = "extra == 'quail'", git = "https://github.com/fsdatalab/quail.git?branch=main" },
     { name = "rich", specifier = ">=13.9.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
     { name = "sse-starlette", specifier = ">=2.2.0" },
@@ -2687,7 +2687,7 @@ provides-extras = ["quail", "modal", "dev"]
 [[package]]
 name = "quail-engine"
 version = "0.2.0"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/fsdatalab/quail.git?branch=main#35f495a4b7efd2a33665526983f4f73e74c198b4" }
 dependencies = [
     { name = "datasets" },
     { name = "gigatoken" },
@@ -2698,12 +2698,6 @@ dependencies = [
     { name = "rich" },
     { name = "transformers" },
     { name = "vllm", marker = "sys_platform == 'linux'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/1d/25/cd974c395d42a866bc2457764585672ff4da154673724df03ba470f0e1b2/quail_engine-0.2.0.tar.gz", hash = "sha256:92c2edac4e1e98aa94dd4fcbbd338f3ae28c45f94fbbfb66a4bb91256d49faba", size = 947343, upload-time = "2026-11-20T06:35:36.351Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/3e/1c7c34561928b0dd4452256aec4c8ed28f0e904e7435db155710ae75f6b4/quail_engine-0.2.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:dec3b000fec6db7f178675781632b2f5e6702fecc507f5bce408abf53ed6e609", size = 63553925, upload-time = "2026-11-20T06:35:22.734Z" },
-    { url = "https://files.pythonhosted.org/packages/59/16/a2747623f7680f10298299e63c471b8cfd45fb0fc698975966168378d02f/quail_engine-0.2.0-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:8498759875bef6602e0528d048eabfe785b2e3a51859d7eb78f127c19eeab43a", size = 72963164, upload-time = "2026-11-20T06:35:27.156Z" },
-    { url = "https://files.pythonhosted.org/packages/ab/4e/85b511f7617c8b0cd972a5b7b5611230b0e5d82e3256623b7782828ca58f/quail_engine-0.2.0-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:025ab3c8470be083fa3eddd0eb08b415a26d66e71139c4a9616615bf3a92d128", size = 70547454, upload-time = "2026-11-20T06:35:31.914Z" },
 ]
 
 [[package]]

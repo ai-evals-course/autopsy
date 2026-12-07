@@ -37,19 +37,60 @@ hf_cache = modal.Volume.from_name("quail-hf-cache", create_if_missing=True)
 kernel_cache = modal.Volume.from_name("quail-kernel-cache", create_if_missing=True)
 secret = modal.Secret.from_name("quail-service-token")
 
+CUDA_BASE = "nvidia/cuda:13.0.1-devel-ubuntu24.04"
+QUAIL_REPO_URL = "https://github.com/fsdatalab/quail.git"
+QUAIL_BRANCH = os.environ.get("QUAIL_BRANCH", "main")
+QUAIL_NATIVE_WHEELS_URL = "https://github.com/fsdatalab/quail/releases/download/native-wheels"
+
+CACHE_ENV = {
+    "HF_HOME": "/root/.cache/huggingface",
+    "QUAIL_CACHE_DIR": "/root/.cache/kernels",
+    "FLASHINFER_WORKSPACE_BASE": "/root/.cache/kernels",
+    "VLLM_CACHE_ROOT": "/root/.cache/kernels/vllm",
+    "VLLM_LOGGING_LEVEL": "WARNING",
+    "VLLM_USE_FLASHINFER_SAMPLER": "0",
+    "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    "HF_HUB_ENABLE_HF_TRANSFER": "1",
+    "DG_CACHE_DIR": "/root/.cache/kernels/deep_gemm",
+    "DG_JIT_CACHE_DIR": "/root/.cache/kernels/deep_gemm",
+    "TRITON_CACHE_DIR": "/root/.cache/kernels/triton",
+    "TORCHINDUCTOR_CACHE_DIR": "/root/.cache/kernels/torchinductor",
+    "CUDA_CACHE_PATH": "/root/.cache/kernels/cuda",
+}
+
+INSTALL_QUAIL_FROM_MAIN = f"""
+set -euo pipefail
+git clone --depth 1 --branch {QUAIL_BRANCH} {QUAIL_REPO_URL} /opt/quail
+cd /opt/quail
+# Install locked Python runtime dependencies + vLLM plugin from fsdatalab/quail@main (not PyPI)
+uv export --no-hashes --no-dev --no-emit-project -o /tmp/quail-reqs.txt
+uv pip install --system -r /tmp/quail-reqs.txt
+if [ -d /opt/quail/quail/deploy/vllm_plugin ]; then
+  uv pip install --system /opt/quail/quail/deploy/vllm_plugin
+fi
+# Install _quail_native from CI prebuilt wheel for this main commit (fallback: maturin compile)
+KEY="$(python /opt/quail/tools/native_key.py)"
+WHEEL_URL="{QUAIL_NATIVE_WHEELS_URL}/quail_native-${{KEY}}-linux-x86_64.whl"
+if curl -fsSL -o /tmp/quail_native.whl "$WHEEL_URL"; then
+  python -c "import sysconfig, zipfile; w=zipfile.ZipFile('/tmp/quail_native.whl'); w.extractall(sysconfig.get_paths()['platlib'], [n for n in w.namelist() if n.startswith('_quail_native/')])"
+  rm -f /tmp/quail_native.whl
+else
+  curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+  export PATH="$HOME/.cargo/bin:$PATH"
+  uv pip install --system "maturin>=1.10,<2"
+  uv pip install --system --no-build-isolation --no-deps /opt/quail
+fi
+python -c "import pathlib, sysconfig; (pathlib.Path(sysconfig.get_paths()['platlib']) / 'quail_main.pth').write_text('/opt/quail\\n')"
+python -c "import _quail_native, quail; print('Installed Quail from main:', quail.__file__)"
+"""
+
 gpu_image = (
-    modal.Image.from_registry("nvidia/cuda:13.0.0-devel-ubuntu24.04", add_python="3.12")
+    modal.Image.from_registry(CUDA_BASE, add_python="3.12")
     .entrypoint([])
-    .apt_install("git")
-    .pip_install("uv", "fastapi", "uvicorn", "pyarrow")
-    .run_commands("uv pip install --system quail-engine hf-transfer")
-    .env(
-        {
-            "HF_HOME": "/root/.cache/huggingface",
-            "QUAIL_KERNEL_CACHE": "/root/.cache/kernels",
-            "HF_HUB_ENABLE_HF_TRANSFER": "1",
-        }
-    )
+    .apt_install("git", "curl", "build-essential", "clang", "lld")
+    .pip_install("uv", "fastapi", "uvicorn", "pyarrow", "hf-transfer")
+    .env(CACHE_ENV)
+    .run_commands(INSTALL_QUAIL_FROM_MAIN)
 )
 
 
