@@ -2,6 +2,8 @@
 
 `autopsy` is a command-line tool and local web viewer for finding failure patterns in LLM and agent traces. You import recorded traces (multi-turn execution logs) into a local [LanceDB](https://lancedb.com) database, read failed runs, and write margin notes on specific turns. `autopsy` compiles your notes into [Quail](https://github.com/fsdatalab/quail) AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) to label every remaining trace with open codes (free-form failure labels) and axial codes (reusable failure categories). You also inspect and query the same database from Claude Code through the included plugin.
 
+![Traces table with turn sparklines, open codes, and axial code filters](assets/traces.png)
+
 ## Quickstart
 
 Install Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+, then clone the repository and start the demo:
@@ -17,6 +19,26 @@ uv run --no-sync autopsy demo
 `tools/install.sh` installs `autopsy` and `quail-engine` from `fsdatalab/quail` `main` using Quail's prebuilt `_quail_native` Rust wheel. Run `./tools/install.sh --compile` (or `uv sync --extra dev`) instead to compile `_quail_native` from source with Rust.
 
 The demo downloads 60 graded traces (3 models across 20 shared tasks) from [`internlm/WildClawBench-Trajectories`](https://huggingface.co/datasets/internlm/WildClawBench-Trajectories) and opens the local web viewer at `http://127.0.0.1:8420`. Pass `--runs all --tasks 60` to download all 720 traces across all 12 models.
+
+## Views
+
+### Trace Reader and Margin Notes
+
+Open any trace to read sequential turns (`1..N`), collapsible thinking blocks, tool calls, and exit codes. Click `+ Note` in the left margin beside any turn to add analyst notes and review Quail open-code findings in place.
+
+![Trace reader with turn-aligned margin notes and open-code finding](assets/trace-reader.png)
+
+### Side-by-Side Trace Compare
+
+Select two traces from the same task to inspect shared opening turns and pinpoint the first divergent turn side by side.
+
+![Side-by-side comparison showing dimmed shared turns and the first divergent turn](assets/compare.png)
+
+### Axial Codes and Interactive Cross-Filtered Charts
+
+Group open codes into named axial codes with plain-English definitions, apply active axial codes across all traces with Quail `AI.IF`, and cross-filter by axial code, model, and turn count.
+
+![Axial codes table and interactive cross-filtered breakdown charts](assets/axial-codes.png)
 
 ## Run Quail on a GPU
 

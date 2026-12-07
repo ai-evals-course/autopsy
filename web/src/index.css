@@ -456,9 +456,22 @@ table.data tbody tr:hover td {
 
 .compare-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+
+.compare-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compare-grid pre,
+.compare-grid .turn-block {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .agent-split {

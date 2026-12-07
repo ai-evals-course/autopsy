@@ -6,29 +6,38 @@ export function TurnSparkline({
   divergenceTurn,
   onSelectTurn,
   showTurnNumbers = true,
+  maxWidth = 340,
 }: {
   segments: TimelineSegment[];
   highlightedTurn?: number | null;
   divergenceTurn?: number | null;
   onSelectTurn?: (turn: number) => void;
   showTurnNumbers?: boolean;
+  maxWidth?: number;
 }) {
   if (!segments.length) return null;
-  const totalW = segments.reduce((acc, s) => acc + (s.width || 16) + 4, 0);
+
+  const gap = segments.length > 24 ? 2 : 4;
+  const rawTotal = segments.reduce((acc, s) => acc + (s.width || 16) + gap, 0);
+  const scale = rawTotal > maxWidth ? maxWidth / rawTotal : 1;
+  const svgW = Math.min(maxWidth, Math.max(120, Math.round(rawTotal * scale)));
   const svgH = showTurnNumbers ? 28 : 14;
+
   let x = 0;
+  let lastLabelX = -100;
+  const lastTurn = segments[segments.length - 1]?.turn;
 
   return (
     <svg
-      width={Math.max(totalW, 120)}
+      width={svgW}
       height={svgH}
-      viewBox={`0 0 ${Math.max(totalW, 120)} ${svgH}`}
-      style={{ display: "block", marginTop: 4 }}
+      viewBox={`0 0 ${svgW} ${svgH}`}
+      style={{ display: "block", marginTop: 4, maxWidth: "100%" }}
     >
-      {segments.map((seg) => {
+      {segments.map((seg, idx) => {
         const curX = x;
-        const w = seg.width || 16;
-        x += w + 4;
+        const w = Math.max(3, (seg.width || 16) * scale);
+        x += w + gap * scale;
         const isDiv = divergenceTurn === seg.turn;
         const fill = isDiv
           ? "#1f6f8b"
@@ -42,6 +51,17 @@ export function TurnSparkline({
         const h = isDiv || seg.kind === "error" || seg.kind === "evidence" ? 11 : 6;
         const y = showTurnNumbers ? 12 - h : (14 - h) / 2;
         const isHi = highlightedTurn === seg.turn;
+        const isKey = isDiv || seg.kind === "evidence" || seg.kind === "error" || isHi;
+
+        const centerX = curX + w / 2;
+        const isEndpoint = idx === 0 || seg.turn === lastTurn;
+        const canDrawLabel =
+          showTurnNumbers &&
+          (segments.length <= 14 || isKey || isEndpoint) &&
+          centerX - lastLabelX >= 22;
+        if (canDrawLabel) {
+          lastLabelX = centerX;
+        }
 
         return (
           <g
@@ -60,14 +80,14 @@ export function TurnSparkline({
               stroke={isHi || isDiv ? "#141414" : "none"}
               strokeWidth={isHi || isDiv ? 1.5 : 0}
             />
-            {showTurnNumbers && (
+            {canDrawLabel && (
               <text
-                x={curX + w / 2}
+                x={Math.min(svgW - 10, Math.max(8, centerX))}
                 y={24}
                 textAnchor="middle"
-                fontSize={9.5}
+                fontSize={9}
                 fontFamily="IBM Plex Mono, ui-monospace, monospace"
-                fontWeight={isDiv || seg.kind === "evidence" || seg.kind === "error" || isHi ? 600 : 400}
+                fontWeight={isKey ? 600 : 400}
                 fill={
                   isDiv
                     ? "#1f6f8b"
