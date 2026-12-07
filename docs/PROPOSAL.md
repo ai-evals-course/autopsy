@@ -1,7 +1,7 @@
 # `quail-ea` — Design Proposal
 
 **Status:** Draft for review (Rev 2 — LanceDB storage architecture)  
-**Repository:** `fsdatalab/quail-ea`  
+**Repository:** `ai-evals-course/error-analysis-plugin-quail`  
 **Stack:** Quail (`quail-engine` / `quail-server`) · LanceDB (open Lance format, local disk or S3/R2) · Apache DataFusion · FastAPI (Python 3.12) · React / TypeScript (trace-native SPA) · Claude Code Plugin (MCP + skills + slash commands)
 
 ---

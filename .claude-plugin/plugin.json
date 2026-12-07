@@ -8,7 +8,7 @@
     "name": "Full Stack Data Lab (CMU)",
     "url": "https://fsdatalab.github.io/"
   },
-  "repository": "https://github.com/fsdatalab/quail-ea",
+  "repository": "https://github.com/ai-evals-course/error-analysis-plugin-quail",
   "license": "MIT",
   "keywords": ["quail", "error-analysis", "traces", "lancedb", "evals", "ai-sql"],
   "skills": "./skills/",
