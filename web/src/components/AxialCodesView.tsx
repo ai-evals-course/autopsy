@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AxialCodeItem, ChartSpec } from "../types";
+import { MosaicChart } from "./MosaicChart";
 import { SimpleChart } from "./SimpleChart";
 
 export function AxialCodesView({
@@ -155,24 +156,38 @@ export function AxialCodesView({
         </tbody>
       </table>
 
-      <div className="compare-grid">
-        {charts["axial-counts"] && (
-          <div className="filter-box">
-            <h3 className="serif" style={{ margin: "0 0 10px", fontSize: 16 }}>
-              {charts["axial-counts"].title}
+      {charts["model-breakdown"]?.mosaic_spec ? (
+        <div className="filter-box">
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
+            <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
+              Interactive Cross-Filtered Breakdown (UW IDL Mosaic)
             </h3>
-            <SimpleChart chart={charts["axial-counts"]} />
+            <span className="mono soft" style={{ fontSize: 11 }}>
+              click any bar or brush turn counts to cross-filter
+            </span>
           </div>
-        )}
-        {charts["model-breakdown"] && (
-          <div className="filter-box">
-            <h3 className="serif" style={{ margin: "0 0 10px", fontSize: 16 }}>
-              {charts["model-breakdown"].title}
-            </h3>
-            <SimpleChart chart={charts["model-breakdown"]} />
-          </div>
-        )}
-      </div>
+          <MosaicChart dataset={dataset} spec={charts["model-breakdown"].mosaic_spec} />
+        </div>
+      ) : (
+        <div className="compare-grid">
+          {charts["axial-counts"] && (
+            <div className="filter-box">
+              <h3 className="serif" style={{ margin: "0 0 10px", fontSize: 16 }}>
+                {charts["axial-counts"].title}
+              </h3>
+              <SimpleChart chart={charts["axial-counts"]} />
+            </div>
+          )}
+          {charts["model-breakdown"] && (
+            <div className="filter-box">
+              <h3 className="serif" style={{ margin: "0 0 10px", fontSize: 16 }}>
+                {charts["model-breakdown"].title}
+              </h3>
+              <SimpleChart chart={charts["model-breakdown"]} />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

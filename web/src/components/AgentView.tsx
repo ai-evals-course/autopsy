@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentChatResponse, ChartSpec, ComparePayload, TraceDetail, TraceListResponse } from "../types";
+import { MosaicChart } from "./MosaicChart";
 import { SimpleChart } from "./SimpleChart";
 import { TurnBlock } from "./TurnBlock";
 import { TurnSparkline } from "./TurnSparkline";
@@ -242,13 +243,22 @@ export function AgentView({
               </button>
             </div>
             <div className="filter-box">
-              <SimpleChart chart={activeChart} showAnnotations={showAnnotations} />
+              {activeChart.mosaic_spec ? (
+                <MosaicChart dataset={dataset} spec={activeChart.mosaic_spec} />
+              ) : (
+                <SimpleChart chart={activeChart} showAnnotations={showAnnotations} />
+              )}
             </div>
             <details style={{ marginTop: 12 }}>
-              <summary>This chart's SQL (DataFusion / Quail)</summary>
+              <summary>This chart's SQL &amp; Mosaic Spec</summary>
               <pre className="code-block" style={{ marginTop: 8 }}>
                 {activeChart.sql}
               </pre>
+              {activeChart.mosaic_spec && (
+                <pre className="code-block" style={{ marginTop: 8, fontSize: 11 }}>
+                  {JSON.stringify(activeChart.mosaic_spec, null, 2)}
+                </pre>
+              )}
             </details>
           </div>
         )}

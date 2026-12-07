@@ -83,3 +83,20 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     )
     assert agent_cmp.status_code == 200
     assert agent_cmp.json()["show_in_panel"]["kind"] == "compare"
+
+    # Mosaic Arrow IPC connector endpoint + declarative Mosaic specs
+    charts_r = client.get("/d/swe-bench-qwen/charts.json")
+    assert charts_r.status_code == 200
+    assert "mosaic_spec" in charts_r.json()["charts"]["model-breakdown"]
+
+    mosaic_r = client.post(
+        "/api/v1/datasets/swe-bench-qwen/mosaic",
+        json={"type": "arrow", "sql": "SELECT axial_code, COUNT(*) AS n FROM trace_analysis GROUP BY axial_code"},
+    )
+    assert mosaic_r.status_code == 200
+    assert mosaic_r.headers["content-type"].startswith("application/vnd.apache.arrow.stream")
+    import pyarrow.ipc as pa_ipc
+
+    with pa_ipc.open_stream(mosaic_r.content) as reader:
+        tbl = reader.read_all()
+    assert tbl.num_rows >= 3

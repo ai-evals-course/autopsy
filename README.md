@@ -57,4 +57,5 @@ See [`docs/PROPOSAL.md`](./docs/PROPOSAL.md).
 
 ## Inspiration
 
-The web UI and API ergonomics are directly inspired by Simon Willison's [Datasette](https://datasette.io), [`datasette-agent`](https://github.com/datasette/datasette-agent), and [`datasette-charts`](https://charts.datasette.io/docs/) — in particular, stable bookmarkable URLs with `.json`/`.csv` exports, simple inline filter boxes, chart annotations with inspectable SQL, and the `1/3 Chat | 2/3 Live Panel` agent workspace — adapted here for nested, multi-turn agent traces rather than flat tables.
+- **UI & Agent Workspace:** Inspired by Simon Willison's [Datasette](https://datasette.io), [`datasette-agent`](https://github.com/datasette/datasette-agent), and [`datasette-charts`](https://charts.datasette.io/docs/) — stable bookmarkable URLs with `.json`/`.csv` exports, simple inline filter boxes, annotated charts with inspectable SQL, and the `1/3 Chat | 2/3 Live Panel` agent workspace — adapted for nested, multi-turn agent traces.
+- **Interactive Cross-Filtered Charts:** Powered by and inspired by UW IDL's [Mosaic](https://idl.uw.edu/mosaic/) (`@uwdata/mosaic-core`, `@uwdata/vgplot`, `@uwdata/mosaic-spec`), compiling interactive bar toggles and interval brushes directly to Arrow IPC SQL queries over LanceDB tables.

@@ -138,6 +138,7 @@ export interface ChartSpec {
   categories: string[];
   series: Array<{ name: string; data: number[]; tone?: string }>;
   annotations: Array<{ value: number; label: string; tone?: string }>;
+  mosaic_spec?: Record<string, unknown>;
 }
 
 export interface AgentChatResponse {

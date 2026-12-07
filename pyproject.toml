@@ -9,6 +9,7 @@ dependencies = [
     "lancedb>=0.21.0",
     "pyarrow>=18.0.0",
     "datafusion>=43.0.0",
+    "duckdb>=1.1.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "sse-starlette>=2.2.0",

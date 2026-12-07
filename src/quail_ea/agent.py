@@ -17,6 +17,7 @@ import httpx
 
 from quail_ea.config import Settings
 from quail_ea.loop import ErrorAnalysisLoop, compute_structural_divergence
+from quail_ea.mosaic import build_mosaic_specs
 from quail_ea.store import DatasetStore
 
 
@@ -132,6 +133,11 @@ def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
             else []
         ),
     }
+
+    mosaic_specs = build_mosaic_specs(store)
+    axial_bar["mosaic_spec"] = mosaic_specs["axial-counts"]
+    model_chart["mosaic_spec"] = mosaic_specs["model-breakdown"]
+    sat_chart["mosaic_spec"] = mosaic_specs["saturation"]
 
     return {
         "dataset": store.slug,

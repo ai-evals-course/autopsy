@@ -21,6 +21,7 @@ from quail_ea.config import Settings, get_settings
 from quail_ea.demo_data import seed_demo_dataset
 from quail_ea.importers import import_text_into_store
 from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
+from quail_ea.mosaic import MosaicDuckDBPool
 from quail_ea.quail_exec import QuailExecutor, is_ai_sql
 from quail_ea.schemas import (
     AgentChatRequest,
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     executor = QuailExecutor(cfg)
     loop = ErrorAnalysisLoop(cfg, executor, bus)
     agent = DatasetteStyleAgent(cfg, loop)
+    mosaic_pool = MosaicDuckDBPool()
 
     app = FastAPI(title="quail-ea", version="0.1.0")
     app.state.settings = cfg
@@ -434,6 +436,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             panel_path=body.panel_path,
             history=body.history,
         )
+
+    @app.post("/api/v1/datasets/{dataset}/mosaic")
+    async def mosaic_query(dataset: str, request: Request) -> Response:
+        """Mosaic RestConnector endpoint returning Arrow IPC streams over LanceDB tables."""
+        payload = await request.json()
+        qtype = str(payload.get("type") or "arrow")
+        sql = str(payload.get("sql") or "")
+        if not sql:
+            raise HTTPException(status_code=400, detail="Missing sql")
+        ds = registry.get_dataset(dataset)
+        try:
+            ipc_bytes = mosaic_pool.execute(ds, query_type=qtype, sql=sql)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Mosaic SQL error: {exc}") from exc
+        if ipc_bytes is None:
+            return Response(status_code=200)
+        return Response(content=ipc_bytes, media_type="application/vnd.apache.arrow.stream")
 
     # -----------------------------------------------------------------------
     # Serve built React/Vite SPA when web/dist exists
