@@ -19,7 +19,7 @@ from sse_starlette.sse import EventSourceResponse
 from quail_ea.agent import DatasetteStyleAgent, build_charts_payload, propose_axial_codes_with_agent
 from quail_ea.config import Settings, get_settings
 from quail_ea.demo_data import seed_demo_dataset
-from quail_ea.importers import import_text_into_store
+from quail_ea.importers import import_text_into_store, import_zip_bytes_into_store
 from quail_ea.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
 from quail_ea.mosaic import MosaicDuckDBPool
 from quail_ea.quail_exec import QuailExecutor, is_ai_sql
@@ -286,19 +286,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dataset: str,
         request: Request,
         file: UploadFile | None = File(default=None),
+        files: list[UploadFile] | None = File(default=None),
         fmt: str = Query(default="auto"),
         scrub_secrets: bool = Query(default=True),
     ) -> dict[str, Any]:
         ds = registry.create_dataset(dataset)
+        uploads: list[UploadFile] = []
+        if files:
+            uploads.extend(files)
         if file is not None:
-            raw_bytes = await file.read()
-            raw_text = raw_bytes.decode("utf-8", errors="replace")
-            source_name = file.filename or "upload.jsonl"
-        else:
-            raw_bytes = await request.body()
-            raw_text = raw_bytes.decode("utf-8", errors="replace")
-            source_name = "payload.jsonl"
-        res = import_text_into_store(ds, raw_text, fmt=fmt, source_name=source_name, scrub_secrets=scrub_secrets)
+            uploads.append(file)
+
+        if uploads:
+            total_traces = 0
+            total_skipped = 0
+            total_spans = 0
+            formats_seen: set[str] = set()
+            for up in uploads:
+                raw_bytes = await up.read()
+                fname = up.filename or "upload.jsonl"
+                if fname.lower().endswith(".zip"):
+                    res = import_zip_bytes_into_store(ds, raw_bytes, fmt=fmt, scrub_secrets=scrub_secrets)
+                    formats_seen.update(res.get("formats", []))
+                else:
+                    raw_text = raw_bytes.decode("utf-8", errors="replace")
+                    res = import_text_into_store(
+                        ds, raw_text, fmt=fmt, source_name=fname, scrub_secrets=scrub_secrets
+                    )
+                    if res["imported_traces"] > 0 or res["skipped_duplicates"] > 0:
+                        formats_seen.add(res["format"])
+                total_traces += res["imported_traces"]
+                total_skipped += res["skipped_duplicates"]
+                total_spans += res["imported_spans"]
+
+            summary = {
+                "files_processed": len(uploads),
+                "formats": sorted(formats_seen),
+                "imported_traces": total_traces,
+                "skipped_duplicates": total_skipped,
+                "imported_spans": total_spans,
+            }
+            bus.publish(dataset, "traces_imported", summary)
+            return summary
+
+        raw_bytes = await request.body()
+        raw_text = raw_bytes.decode("utf-8", errors="replace")
+        res = import_text_into_store(
+            ds, raw_text, fmt=fmt, source_name="payload.jsonl", scrub_secrets=scrub_secrets
+        )
         bus.publish(dataset, "traces_imported", res)
         return res
 

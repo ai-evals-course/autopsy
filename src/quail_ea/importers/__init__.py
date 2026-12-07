@@ -1,12 +1,20 @@
-"""Unified batch trace import pipeline with format auto-detection."""
+"""Unified batch trace import pipeline with format auto-detection (including .zip archives)."""
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
 from quail_ea.importers.claude_code import parse_claude_code_jsonl
+from quail_ea.importers.coding_agents import (
+    parse_antigravity,
+    parse_codex_jsonl,
+    parse_cursor_jsonl,
+    parse_cursor_transcript_text,
+)
 from quail_ea.importers.common import RawTrace, normalize_raw_trace
 from quail_ea.importers.formats import parse_braintrust, parse_generic_jsonl, parse_langfuse
 from quail_ea.importers.otlp import parse_otlp_json
@@ -17,6 +25,8 @@ def detect_format(payload: Any) -> str:
     if isinstance(payload, dict):
         if "resourceSpans" in payload:
             return "otlp"
+        if "cascadeId" in payload or "trajectory" in payload or ("contents" in payload and isinstance(payload["contents"], list)):
+            return "antigravity"
         if "observations" in payload or ("trace" in payload and isinstance(payload["trace"], dict)):
             return "langfuse"
         if "scores" in payload and ("experiment_name" in payload or "dataset_record_id" in payload):
@@ -26,11 +36,19 @@ def detect_format(payload: Any) -> str:
     if isinstance(payload, list) and payload:
         first = payload[0]
         if isinstance(first, dict):
+            if first.get("type") in ("session_meta", "turn_context", "response_item", "event_msg") and (
+                "payload" in first or "call_id" in first
+            ):
+                return "codex"
             if "sessionId" in first or (
                 first.get("type") in ("user", "assistant", "system", "summary")
                 and isinstance(first.get("message"), dict)
             ):
                 return "claude_code"
+            if first.get("role") in ("user", "assistant") and isinstance(first.get("message"), dict) and "sessionId" not in first:
+                return "cursor"
+            if "cascadeId" in first or "trajectory" in first or ("contents" in first and isinstance(first["contents"], list)):
+                return "antigravity"
             if "resourceSpans" in first:
                 return "otlp"
             if "observations" in first or ("trace" in first and isinstance(first["trace"], dict)):
@@ -54,6 +72,14 @@ def parse_text_payload(
     text = raw_text.strip()
     if not text:
         return "jsonl", []
+
+    # Cursor plain-text transcript detection
+    if fmt == "cursor_txt" or (
+        fmt == "auto"
+        and (source_name.endswith(".txt") or text.startswith(("user:\n", "User:\n", "USER:\n")))
+        and ("\nassistant:" in text or "\nAssistant:" in text or "\n[Tool call]" in text)
+    ):
+        return "cursor", parse_cursor_transcript_text(text, source_name=source_name)
 
     parsed: Any
     try:
@@ -85,6 +111,12 @@ def parse_text_payload(
 
     if chosen == "claude_code":
         return "claude_code", parse_claude_code_jsonl(records, source_name=source_name)
+    if chosen == "codex":
+        return "codex", parse_codex_jsonl(records, source_name=source_name)
+    if chosen == "cursor":
+        return "cursor", parse_cursor_jsonl(records, source_name=source_name)
+    if chosen == "antigravity":
+        return "antigravity", parse_antigravity(records, source_name=source_name)
     if chosen == "langfuse":
         return "langfuse", parse_langfuse(records)
     if chosen == "braintrust":
@@ -112,6 +144,45 @@ def import_text_into_store(
     return {"format": detected, **counts}
 
 
+def import_zip_bytes_into_store(
+    store: DatasetStore,
+    zip_bytes: bytes,
+    *,
+    fmt: str = "auto",
+    scrub_secrets: bool = True,
+) -> dict[str, Any]:
+    total_traces = 0
+    total_skipped = 0
+    total_spans = 0
+    files_processed = 0
+    formats_seen: set[str] = set()
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        for info in zf.infolist():
+            if info.is_dir() or "__MACOSX" in info.filename:
+                continue
+            if not info.filename.lower().endswith((".jsonl", ".json", ".txt")):
+                continue
+            raw_text = zf.read(info.filename).decode("utf-8", errors="replace")
+            res = import_text_into_store(
+                store, raw_text, fmt=fmt, source_name=Path(info.filename).name, scrub_secrets=scrub_secrets
+            )
+            files_processed += 1
+            if res["imported_traces"] > 0 or res["skipped_duplicates"] > 0:
+                formats_seen.add(res["format"])
+            total_traces += res["imported_traces"]
+            total_skipped += res["skipped_duplicates"]
+            total_spans += res["imported_spans"]
+
+    return {
+        "files_processed": files_processed,
+        "formats": sorted(formats_seen),
+        "imported_traces": total_traces,
+        "skipped_duplicates": total_skipped,
+        "imported_spans": total_spans,
+    }
+
+
 def import_path_into_store(
     store: DatasetStore,
     path: str | Path,
@@ -120,10 +191,13 @@ def import_path_into_store(
     scrub_secrets: bool = True,
 ) -> dict[str, Any]:
     p = Path(path).expanduser()
+    if p.is_file() and p.suffix.lower() == ".zip":
+        return import_zip_bytes_into_store(store, p.read_bytes(), fmt=fmt, scrub_secrets=scrub_secrets)
+
     files: list[Path]
     if p.is_dir():
         files = sorted(
-            f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in (".jsonl", ".json")
+            f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in (".jsonl", ".json", ".txt")
         )
     elif p.is_file():
         files = [p]
@@ -142,7 +216,8 @@ def import_path_into_store(
             source_name=f.name,
             scrub_secrets=scrub_secrets,
         )
-        formats_seen.add(res["format"])
+        if res["imported_traces"] > 0 or res["skipped_duplicates"] > 0:
+            formats_seen.add(res["format"])
         total_traces += res["imported_traces"]
         total_skipped += res["skipped_duplicates"]
         total_spans += res["imported_spans"]

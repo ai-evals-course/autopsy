@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import { AgentView } from "./components/AgentView";
 import { AxialCodesView } from "./components/AxialCodesView";
 import { CompareView } from "./components/CompareView";
 import { TraceReaderView } from "./components/TraceReaderView";
 import { TracesView } from "./components/TracesView";
+import { UploadModal } from "./components/UploadModal";
 import type { OpenCodeSummary, TraceListResponse } from "./types";
 
 type Tab = "traces" | "axial-codes" | "agent";
@@ -29,8 +30,8 @@ export default function App() {
   const [traceData, setTraceData] = useState<TraceListResponse | null>(null);
   const [openCodes, setOpenCodes] = useState<OpenCodeSummary[]>([]);
   const [liveDrawerOpen, setLiveDrawerOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [liveStatus, setLiveStatus] = useState<string>("idle");
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadDatasets = async () => {
     const res = await api.listDatasets();
@@ -79,12 +80,6 @@ export default function App() {
     await loadTraces();
   };
 
-  const handleUpload = async (file: File) => {
-    await api.importFile(dataset, file);
-    await loadDatasets();
-    await loadTraces();
-  };
-
   const handleStartCoding = async () => {
     setLiveStatus("starting…");
     await api.startOpenCoding(dataset, "open_code_uncoded");
@@ -113,18 +108,8 @@ export default function App() {
             </option>
           ))}
         </select>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,.jsonl"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void handleUpload(f);
-          }}
-        />
-        <button className="btn btn-sm" onClick={() => fileInputRef.current?.click()}>
-          Import file
+        <button className="btn btn-sm" onClick={() => setUploadOpen(true)}>
+          Upload traces
         </button>
         {traceData && traceData.total_dataset_traces === 0 && (
           <button className="btn btn-sm btn-primary" onClick={handleSeedDemo}>
@@ -288,6 +273,21 @@ export default function App() {
           </aside>
         )}
       </div>
+
+      {uploadOpen && (
+        <UploadModal
+          currentDataset={dataset}
+          onClose={() => setUploadOpen(false)}
+          onImported={(slug) => {
+            setDataset(slug);
+            setOpenTraceId(null);
+            setComparePair(null);
+            setTab("traces");
+            void loadDatasets();
+            void loadTraces();
+          }}
+        />
+      )}
     </div>
   );
 }

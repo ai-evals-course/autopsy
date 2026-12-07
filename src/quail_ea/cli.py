@@ -102,6 +102,44 @@ def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB 
     console.print(tbl)
 
 
+@app.command("push")
+def push_cmd(
+    path: Path = typer.Argument(..., help="Local file or folder (~/.claude/projects/..., ~/.codex/sessions/..., ~/.cursor/..., ~/.gemini/antigravity/...)"),
+    url: str = typer.Option(..., "--url", "-u", help="Target quail-ea app URL (e.g. https://...modal.run)"),
+    dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
+    no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction"),
+) -> None:
+    """Package local agent trace files/folders and upload them to a live quail-ea web app."""
+    import io
+    import zipfile
+
+    import httpx
+
+    p = path.expanduser()
+    if not p.exists():
+        console.print(f"[red]Path not found:[/red] {p}")
+        raise typer.Exit(code=1)
+
+    endpoint = f"{url.rstrip('/')}/api/v1/datasets/{dataset}/import?scrub_secrets={str(not no_scrub).lower()}"
+    if p.is_dir():
+        buf = io.BytesIO()
+        count = 0
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(p.rglob("*")):
+                if f.is_file() and f.suffix.lower() in (".jsonl", ".json", ".txt"):
+                    zf.write(f, arcname=str(f.relative_to(p)))
+                    count += 1
+        if count == 0:
+            console.print("[yellow]No .jsonl/.json/.txt trace files found.[/yellow]")
+            raise typer.Exit(code=1)
+        resp = httpx.post(endpoint, files={"files": (f"{p.name}.zip", buf.getvalue(), "application/zip")}, timeout=120)
+    else:
+        resp = httpx.post(endpoint, files={"files": (p.name, p.read_bytes())}, timeout=120)
+
+    resp.raise_for_status()
+    console.print(f"Uploaded to [bold]{dataset}[/bold] at {url}: {resp.json()}")
+
+
 @app.command()
 def mcp() -> None:
     """Run the quail-ea MCP server over stdio (used by the Claude Code plugin)."""

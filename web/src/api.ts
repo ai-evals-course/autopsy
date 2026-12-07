@@ -24,13 +24,18 @@ export const api = {
   seedDemo: (dataset: string) =>
     req<{ dataset: string; imported_traces: number }>(`/api/v1/datasets/${dataset}/seed-demo`, { method: "POST" }),
 
-  importFile: async (dataset: string, file: File) => {
+  importFiles: async (dataset: string, files: File[], scrubSecrets = true) => {
     const fd = new FormData();
-    fd.append("file", file);
-    return req<{ format: string; imported_traces: number; imported_spans: number }>(
-      `/api/v1/datasets/${dataset}/import`,
-      { method: "POST", body: fd },
-    );
+    for (const f of files) {
+      fd.append("files", f);
+    }
+    return req<{
+      files_processed: number;
+      formats: string[];
+      imported_traces: number;
+      skipped_duplicates: number;
+      imported_spans: number;
+    }>(`/api/v1/datasets/${dataset}/import?scrub_secrets=${scrubSecrets}`, { method: "POST", body: fd });
   },
 
   listTraces: (

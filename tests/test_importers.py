@@ -125,3 +125,52 @@ def test_langfuse_and_braintrust_importers() -> None:
     assert fmt2 == "braintrust"
     assert bt_traces[0].outcome == "pass"
     assert bt_traces[0].task_id == "task-9"
+
+
+def test_codex_cursor_antigravity_and_zip_importers(tmp_path: Path) -> None:
+    import io
+    import zipfile
+
+    from quail_ea.importers import import_zip_bytes_into_store
+
+    codex_lines = [
+        {"type": "session_meta", "timestamp": "2026-12-06T12:00:00Z", "payload": {"id": "cx-1", "cwd": "/repo/api", "model": "gpt-5.4-codex"}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "Fix flaky test"}},
+        {"type": "response_item", "payload": {"type": "function_call", "call_id": "c1", "name": "shell", "arguments": '{"cmd":"pytest"}'}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": "Exit code: 1\nFAILED test_foo"}},
+    ]
+    fmt_cx, cx_traces = parse_text_payload("\n".join(json.dumps(x) for x in codex_lines))
+    assert fmt_cx == "codex"
+    assert len(cx_traces) == 1
+    assert any(s.is_error for s in cx_traces[0].spans)
+
+    cursor_txt = "user:\nFix bug in parser\n\nassistant:\n[Thinking] Checking parser.py\n[Tool call] bash: pytest\n[Tool result] Exit code: 1\nError: AssertionError\nDone."
+    fmt_cur, cur_traces = parse_text_payload(cursor_txt, source_name="session-abc.txt")
+    assert fmt_cur == "cursor"
+    assert len(cur_traces) == 1
+    assert len(cur_traces[0].spans) >= 4
+
+    ag_payload = {
+        "cascadeId": "ag-99",
+        "model": "gemini-4-neon",
+        "steps": [
+            {"type": "CORTEX_STEP_TYPE_USER_INPUT", "userInput": {"userResponse": "Refactor router"}},
+            {"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "plannerResponse": {"thinking": "Inspect routes", "response": "Updating router.ts"}},
+            {"type": "CORTEX_STEP_TYPE_RUN_COMMAND", "runCommand": {"commandLine": "npm test", "combinedOutput": "FAIL", "exitCode": 1}},
+        ],
+    }
+    fmt_ag, ag_traces = parse_text_payload(json.dumps(ag_payload))
+    assert fmt_ag == "antigravity"
+    assert ag_traces[0].external_id == "ag-99"
+
+    # Pack all 3 into one .zip archive and batch-import
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("codex/rollout-1.jsonl", "\n".join(json.dumps(x) for x in codex_lines))
+        zf.writestr("cursor/session-abc.txt", cursor_txt)
+        zf.writestr("antigravity/ag-99.json", json.dumps(ag_payload))
+
+    store = DatasetStore("zip-test", str(tmp_path / "zip-test"))
+    res = import_zip_bytes_into_store(store, buf.getvalue())
+    assert res["imported_traces"] == 3
+    assert set(res["formats"]) == {"antigravity", "codex", "cursor"}
