@@ -178,11 +178,22 @@ def parse_openclaw_jsonl(
     run_prefix = str(meta.get("run") or model or "openclaw")
     ext_id = f"{run_prefix}:{task_id}" if task_id else (session_id or Path(source_name).stem)
 
-    score_str = f"score {score:.2f}" if score is not None else status
-    summary_bits = [f"[{task_category}]" if task_category else "", f"{score_str} ({status})"]
-    if status_reason:
-        summary_bits.append(f"— {status_reason[:110]}")
-    summary = " ".join(b for b in summary_bits if b).strip()
+    # Use the actual first user prompt as summary; keep score/category/status in structured fields
+    summary = ""
+    for sp in spans:
+        if sp.kind == "user" and sp.content.strip():
+            lines_clean = [
+                ln.strip()
+                for ln in sp.content.splitlines()
+                if ln.strip()
+                and not ln.strip().startswith("[")
+                and "restricted, non-interactive environment" not in ln.lower()
+            ]
+            candidate = " ".join(lines_clean) if lines_clean else sp.content.strip()
+            summary = " ".join(candidate.split())[:160]
+            break
+    if not summary:
+        summary = task_id or ext_id
 
     return [
         RawTrace(

@@ -227,5 +227,9 @@ def test_openclaw_wildclawbench_importer(tmp_path: Path) -> None:
     assert res["imported_traces"] == 1
     row = store.query_traces()["rows"][0]
     assert row["outcome"] == "fail"
+    assert row["reward"] == 0.0
+    assert row["metadata"]["task_category"] == "Productivity Flow"
+    assert row["metadata"]["trace_status"] == "interrupted"
+    assert "Extract 65 PDFs from papers.tar." in row["summary"]
     assert row["tool_error_count"] == 1
     assert row["task_id"] == "01_Productivity_Flow_task_10_pdf_digest"

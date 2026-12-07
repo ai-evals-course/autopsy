@@ -20,10 +20,12 @@ export interface TraceListRow {
   task_id: string;
   model: string;
   outcome: string;
+  reward?: number | null;
   duration_ms: number;
   turn_count: number;
   tool_error_count: number;
   summary: string;
+  metadata?: Record<string, unknown>;
   span_timeline: TimelineSegment[];
   open_code_state: "coded" | "uncoded" | "no_issue";
   open_code: string | null;

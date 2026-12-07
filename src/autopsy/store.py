@@ -403,6 +403,7 @@ class DatasetStore:
                     "tool_call_count": t.get("tool_call_count", 0),
                     "tool_error_count": t.get("tool_error_count", 0),
                     "summary": t.get("summary", ""),
+                    "metadata": json.loads(t.get("metadata_json") or "{}"),
                     "span_timeline": timeline,
                     "open_code_state": oc_state,
                     "open_code": oc_val,
