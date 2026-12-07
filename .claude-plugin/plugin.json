@@ -3,7 +3,7 @@
   "name": "autopsy",
   "displayName": "Autopsy",
   "version": "0.1.0",
-  "description": "Error-analysis workbench for LLM and agent traces powered by Quail AI-SQL and LanceDB. Import dumped traces, write notes, run background Quail open coding, synthesize Axial Codes, compare traces, and explore in a trace-native web UI.",
+  "description": "Command-line tool, local web viewer, and Claude Code plugin for finding failure patterns in LLM and agent traces using LanceDB and Quail AI-SQL.",
   "author": {
     "name": "Full Stack Data Lab (CMU)",
     "url": "https://fsdatalab.github.io/"

@@ -1,7 +1,7 @@
 [project]
 name = "autopsy"
 version = "0.1.0"
-description = "Error-analysis workbench and Claude Code plugin for LLM and agent traces, powered by LanceDB and Quail AI-SQL"
+description = "Command-line tool, local web viewer, and Claude Code plugin for finding failure patterns in LLM and agent traces"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"

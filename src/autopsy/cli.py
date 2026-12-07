@@ -17,7 +17,7 @@ from autopsy.importers import import_path_into_store
 from autopsy.server import create_app
 from autopsy.store import StoreRegistry
 
-app = typer.Typer(name="autopsy", help="Error-analysis workbench for LLM and agent traces, powered by LanceDB and Quail AI-SQL.")
+app = typer.Typer(name="autopsy", help="Command-line tool and local web viewer for finding failure patterns in LLM and agent traces.")
 console = Console()
 
 
