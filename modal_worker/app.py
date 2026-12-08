@@ -16,8 +16,6 @@ Requires a Modal secret named `quail-service-token` containing:
     - HF_TOKEN: Hugging Face token (optional for public checkpoints)
 """
 
-from __future__ import annotations
-
 import base64
 import json
 import os
@@ -35,7 +33,8 @@ app = modal.App(APP_NAME)
 
 hf_cache = modal.Volume.from_name("quail-hf-cache", create_if_missing=True)
 kernel_cache = modal.Volume.from_name("quail-kernel-cache", create_if_missing=True)
-secret = modal.Secret.from_name("quail-service-token")
+SECRET_NAME = os.environ.get("QUAIL_MODAL_SECRET", "autopsy-gpu-token")
+secret = modal.Secret.from_name(SECRET_NAME)
 
 CUDA_BASE = "nvidia/cuda:13.0.1-devel-ubuntu24.04"
 QUAIL_REPO_URL = "https://github.com/fsdatalab/quail.git"
@@ -58,8 +57,7 @@ CACHE_ENV = {
     "CUDA_CACHE_PATH": "/root/.cache/kernels/cuda",
 }
 
-INSTALL_QUAIL_FROM_MAIN = f"""
-set -euo pipefail
+INSTALL_QUAIL_FROM_MAIN = f"""bash -euo pipefail <<'QUAIL_INSTALL_EOF'
 git clone --depth 15 --branch {QUAIL_BRANCH} {QUAIL_REPO_URL} /opt/quail
 cd /opt/quail
 MATCHED=""
@@ -73,7 +71,7 @@ for rev in $(git rev-list --max-count=10 origin/{QUAIL_BRANCH}); do
   fi
 done
 # Install locked Python runtime dependencies + vLLM plugin from fsdatalab/quail@main (not PyPI)
-uv export --no-hashes --no-dev --no-emit-project -o /tmp/quail-reqs.txt
+uv export --frozen --no-hashes --no-dev --no-emit-project -o /tmp/quail-reqs.txt
 uv pip install --system -r /tmp/quail-reqs.txt
 if [ -d /opt/quail/quail/deploy/vllm_plugin ]; then
   uv pip install --system /opt/quail/quail/deploy/vllm_plugin
@@ -90,7 +88,7 @@ else
 fi
 python -c "import pathlib, sysconfig; (pathlib.Path(sysconfig.get_paths()['platlib']) / 'quail_main.pth').write_text('/opt/quail\\n')"
 python -c "import _quail_native, quail; print('Installed Quail from main:', quail.__file__)"
-"""
+QUAIL_INSTALL_EOF"""
 
 gpu_image = (
     modal.Image.from_registry(CUDA_BASE, add_python="3.12")
@@ -142,6 +140,13 @@ class QuailWorker:
         self._session = quail.Session(config=self._cfg)
         self._session.__enter__()
 
+    def _reset_tables(self) -> None:
+        import _quail_native
+        from quail.catalog import Catalog
+
+        self._session.catalog = Catalog()
+        self._session.datafusion = _quail_native.DataFusionContext()
+
     @modal.exit()
     def shutdown(self) -> None:
         if getattr(self, "_session", None) is not None:
@@ -183,11 +188,15 @@ class QuailWorker:
             body = await request.json()
             sql = str(body.get("sql") or "")
             tables = body.get("tables") or {}
-            with self._lock:
-                for name, spec in tables.items():
-                    tbl = _ipc_b64_to_table(spec["ipc_b64"])
-                    self._session.register(name, tbl, id_col=spec.get("id_col"))
-                plan_text = str(self._session.sql(sql).explain())
+            try:
+                with self._lock:
+                    self._reset_tables()
+                    for name, spec in tables.items():
+                        tbl = _ipc_b64_to_table(spec["ipc_b64"])
+                        self._session.register(name, tbl, id_col=spec.get("id_col") or "")
+                    plan_text = str(self._session.sql(sql).explain())
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Quail explain error: {exc}") from exc
             return {"plan_text": plan_text, "model": DEFAULT_MODEL, "device": DEFAULT_DEVICE}
 
         @api.post("/v1/execute")
@@ -203,9 +212,10 @@ class QuailWorker:
             def _stream():
                 try:
                     with self._lock:
+                        self._reset_tables()
                         for name, spec in tables.items():
                             tbl = _ipc_b64_to_table(spec["ipc_b64"])
-                            self._session.register(name, tbl, id_col=spec.get("id_col"))
+                            self._session.register(name, tbl, id_col=spec.get("id_col") or "")
                         query = self._session.sql(sql)
                         for batch in query.execute_stream(batch_rows=batch_rows):
                             if query_id and query_id in self._cancel_ids:

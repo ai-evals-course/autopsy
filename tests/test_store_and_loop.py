@@ -181,9 +181,17 @@ def test_compiled_queries_plan_in_real_quail_rust_planner() -> None:
     cfg = quail.EngineConfig(model="qwen4-35b-a3b-fp8", device="h100-sxm")
     with quail.Session(config=cfg) as session:
         session.register(
-            "failed_traces",
-            pa.table({"trace_id": ["tr_1"], "outcome_text": ["[TURN 1] test failed"]}),
-            id_col="trace_id",
+            "trace_windows",
+            pa.table(
+                {
+                    "window_id": ["tr_1::w0"],
+                    "trace_id": ["tr_1"],
+                    "start_turn": [1],
+                    "end_turn": [6],
+                    "window_text": ["[WINDOW 1/1 · Turns 1–6]\n[TURN 1] test failed"],
+                }
+            ),
+            id_col="window_id",
         )
         session.register(
             "coding_windows",

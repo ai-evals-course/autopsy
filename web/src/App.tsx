@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { AxialCodesView } from "./components/AxialCodesView";
 import { CompareView } from "./components/CompareView";
-import { DashboardView, type DraftChart } from "./components/DashboardView";
+import { DashboardView, type DraftChart, type SqlProgressEvent } from "./components/DashboardView";
 import { QuailServerModal } from "./components/QuailServerModal";
 import { TraceReaderView } from "./components/TraceReaderView";
 import { TracesView } from "./components/TracesView";
@@ -13,7 +13,7 @@ type Tab = "traces" | "axial-codes" | "dashboard";
 
 export default function App() {
   const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
-  const [dataset, setDataset] = useState<string>("wildclawbench");
+  const [dataset, setDataset] = useState<string>("dtap");
   const [tab, setTab] = useState<Tab>("traces");
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
   const [focusTurn, setFocusTurn] = useState<number | null>(null);
@@ -62,6 +62,7 @@ export default function App() {
     quail_device: string;
   } | null>(null);
   const [draftCharts, setDraftCharts] = useState<DraftChart[]>([]);
+  const [sqlProgress, setSqlProgress] = useState<SqlProgressEvent | null>(null);
 
   const loadDatasets = async () => {
     const res = await api.listDatasets();
@@ -245,6 +246,14 @@ export default function App() {
     es.addEventListener("traces_imported", () => setRefreshTick((t) => t + 1));
     es.addEventListener("chart_pinned", () => setRefreshTick((t) => t + 1));
     es.addEventListener("chart_unpinned", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("sql_progress", (ev) => {
+      try {
+        const d = JSON.parse((ev as MessageEvent).data) as SqlProgressEvent;
+        setSqlProgress(d);
+      } catch {
+        // ignore malformed sql_progress event
+      }
+    });
     es.addEventListener("ui_focus", (ev) => {
       try {
         const focus = JSON.parse((ev as MessageEvent).data) as {
@@ -291,6 +300,29 @@ export default function App() {
     return () => es.close();
   }, [dataset]);
 
+  // Poll fallback while an open-coding run is active so progress never stalls on tab switches/reconnects
+  useEffect(() => {
+    if (activeRun?.status !== "running") return;
+    const poll = window.setInterval(() => {
+      void api
+        .getActiveRun(dataset)
+        .then((res) => {
+          if (res.active_run) {
+            setActiveRun((prev) => ({
+              ...res.active_run!,
+              status: "running",
+              sql_text: res.active_run!.sql_text ?? prev?.sql_text,
+            }));
+          } else {
+            setCodingBusy(false);
+            setRefreshTick((t) => t + 1);
+          }
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => window.clearInterval(poll);
+  }, [dataset, activeRun?.status]);
+
   const handleLoadWildClaw = async () => {
     setLiveStatus("downloading WildClawBench from Hugging Face…");
     await api.importWildClaw(dataset);
@@ -336,8 +368,33 @@ export default function App() {
     setRefreshTick((t) => t + 1);
   };
 
+  const handleBulkDismiss = async (traceIds: string[]) => {
+    await api.reviewOpenCodes(dataset, { trace_ids: traceIds, status: "dismissed" });
+    setSelectedRows([]);
+    setRefreshTick((t) => t + 1);
+  };
+
   const handleAcceptOpenCodeGroup = async (rawCode: string) => {
     await api.reviewOpenCodes(dataset, { raw_code: rawCode, status: "accepted" });
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleDismissOpenCodeGroup = async (rawCode: string) => {
+    await api.reviewOpenCodes(dataset, { raw_code: rawCode, status: "dismissed" });
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleClearOpenCodes = async (onlyAiDrafts: boolean) => {
+    const label = onlyAiDrafts
+      ? `Reject all unaccepted AI-generated open codes in "${dataset}"? (Accepted codes and human notes are kept.)`
+      : `Clear ALL open codes in "${dataset}"? (Your human notes are kept.)`;
+    if (!window.confirm(label)) return;
+    const res = await api.clearOpenCodes(dataset, onlyAiDrafts);
+    setLiveStatus(
+      onlyAiDrafts
+        ? `rejected ${res.cleared} AI draft codes`
+        : `cleared ${res.cleared} open codes`,
+    );
     setRefreshTick((t) => t + 1);
   };
 
@@ -365,7 +422,7 @@ export default function App() {
             setComparePair(null);
           }}
         >
-          {datasets.length === 0 && <option value="wildclawbench">wildclawbench</option>}
+          {datasets.length === 0 && <option value="dtap">dtap</option>}
           {datasets.map((d) => (
             <option key={d.slug} value={d.slug}>
               {d.slug} ({d.trace_count})
@@ -634,6 +691,7 @@ export default function App() {
               }
               onClearSelection={() => setSelectedRows([])}
               onBulkAccept={(ids) => void handleBulkAccept(ids)}
+              onBulkDismiss={(ids) => void handleBulkDismiss(ids)}
               onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
               onStartCompare={(l, r) => setComparePair([l, r])}
             />
@@ -652,6 +710,8 @@ export default function App() {
               currentUrl={activeUrl}
               draftCharts={draftCharts}
               onDismissDraft={(id) => setDraftCharts((prev) => prev.filter((c) => c.id !== id))}
+              sqlProgress={sqlProgress}
+              onDismissSqlProgress={() => setSqlProgress(null)}
             />
           )}
         </div>
@@ -666,15 +726,35 @@ export default function App() {
                 Close
               </button>
             </div>
-            <div className="mono muted" style={{ fontSize: 11.5, marginBottom: 12 }}>
+            <div className="mono muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
               status: {liveStatus}
             </div>
+            {openCodes.length > 0 && (
+              <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+                <button
+                  className="btn btn-sm"
+                  style={{ flex: 1, justifyContent: "center", fontSize: 11 }}
+                  title="Dismiss all unaccepted AI-generated open codes (keeps accepted codes and notes)"
+                  onClick={() => void handleClearOpenCodes(true)}
+                >
+                  Reject AI drafts
+                </button>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  style={{ fontSize: 11, color: "var(--crimson)" }}
+                  title="Clear all open codes (keeps human notes)"
+                  onClick={() => void handleClearOpenCodes(false)}
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
             {openCodes.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>
                 No open codes yet. Click "Run Open Coding" to start Quail.
               </p>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {openCodes.map((oc) => (
                   <div
                     key={oc.raw_code}
@@ -683,28 +763,64 @@ export default function App() {
                       justifyContent: "space-between",
                       alignItems: "center",
                       gap: 6,
-                      padding: "6px 8px",
+                      padding: "7px 9px",
                       border: "1px solid var(--border)",
-                      borderRadius: 4,
+                      borderRadius: 5,
                       background: "var(--surface)",
+                      minWidth: 0,
                     }}
                   >
                     <button
                       className="btn-ghost mono"
-                      style={{ padding: 0, border: 0, fontSize: 12, cursor: "pointer", color: "var(--ink-em)" }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: 0,
+                        border: 0,
+                        fontSize: 12,
+                        lineHeight: 1.35,
+                        textAlign: "left",
+                        cursor: "pointer",
+                        color: "var(--ink-em)",
+                        overflowWrap: "anywhere",
+                        wordBreak: "break-word",
+                      }}
                       onClick={() => {
                         setOpenTraceId(oc.sample_trace_id);
                         setFocusTurn(oc.sample_turn ?? null);
                       }}
                     >
-                      {oc.raw_code} ({oc.count})
+                      {oc.raw_code}{" "}
+                      <span className="muted" style={{ whiteSpace: "nowrap" }}>
+                        ({oc.count})
+                      </span>
                     </button>
                     <button
                       className="btn btn-sm"
-                      style={{ height: 22, padding: "0 7px", fontSize: 11 }}
+                      style={{
+                        flexShrink: 0,
+                        whiteSpace: "nowrap",
+                        height: 24,
+                        padding: "0 7px",
+                        fontSize: 11,
+                      }}
                       onClick={() => void handleAcceptOpenCodeGroup(oc.raw_code)}
                     >
-                      Accept all
+                      Accept
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      title={`Reject "${oc.raw_code}" across all ${oc.count} traces`}
+                      style={{
+                        flexShrink: 0,
+                        height: 24,
+                        padding: "0 5px",
+                        fontSize: 12,
+                        color: "var(--ink-soft)",
+                      }}
+                      onClick={() => void handleDismissOpenCodeGroup(oc.raw_code)}
+                    >
+                      &times;
                     </button>
                   </div>
                 ))}

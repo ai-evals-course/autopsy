@@ -32,14 +32,12 @@ export function TraceReaderView({
   const load = async () => {
     setLoadError(null);
     try {
-      const [d, anns, pv] = await Promise.all([
+      const [d, anns] = await Promise.all([
         api.getTrace(dataset, traceId),
         api.listAnnotations(dataset),
-        api.promptPreview(dataset),
       ]);
       setDetail(d);
       setAllNotes(anns.annotations);
-      setPromptSql(pv.compiled_sql);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
@@ -49,15 +47,27 @@ export function TraceReaderView({
     setFocusTurn(initialFocusTurn ?? null);
     setComposingTurn(null);
     setNoteText("");
-    void (async () => {
-      try {
-        await api.recordTraceView(dataset, traceId);
-      } catch {
-        // non-fatal
-      }
-      await load();
-    })();
+    void api.recordTraceView(dataset, traceId).catch(() => {
+      // non-fatal
+    });
+    void load();
   }, [dataset, traceId, initialFocusTurn]);
+
+  useEffect(() => {
+    if (!showAllNotes) return;
+    let cancelled = false;
+    void api
+      .promptPreview(dataset)
+      .then((pv) => {
+        if (!cancelled) setPromptSql(pv.compiled_sql);
+      })
+      .catch(() => {
+        // non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataset, showAllNotes, allNotes.length]);
 
   const handleSaveNote = async (turnNumber: number) => {
     if (!noteText.trim()) return;

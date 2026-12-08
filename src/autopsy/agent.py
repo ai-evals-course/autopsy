@@ -175,6 +175,24 @@ async def propose_axial_codes_with_agent(store: DatasetStore) -> list[dict[str, 
     return store.list_axial_codes()
 
 
+async def _iter_stream_lines(stream: asyncio.StreamReader) -> AsyncIterator[bytes]:
+    """Read newline-delimited lines of arbitrary length without hitting asyncio's 64 KiB readline limit."""
+    buf = bytearray()
+    while True:
+        chunk = await stream.read(65536)
+        if not chunk:
+            if buf:
+                yield bytes(buf)
+            break
+        buf.extend(chunk)
+        while True:
+            idx = buf.find(b"\n")
+            if idx < 0:
+                break
+            yield bytes(buf[:idx])
+            del buf[: idx + 1]
+
+
 class ClaudeCodeAgentRunner:
     """Invokes the local `claude` CLI (`claude -p --resume <session_id>`) wired to `autopsy-mcp`.
 
@@ -225,14 +243,22 @@ class ClaudeCodeAgentRunner:
         else:
             mcp_cmd = {"command": "python3", "args": ["-m", "autopsy.mcp_server"]}
 
+        mcp_env: dict[str, str] = {
+            "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
+            "AUTOPSY_URL": origin,
+            "AUTOPSY_QUAIL_MODEL": self.settings.quail_model,
+            "AUTOPSY_QUAIL_DEVICE": self.settings.quail_device,
+        }
+        if self.settings.quail_endpoint:
+            mcp_env["AUTOPSY_QUAIL_ENDPOINT"] = self.settings.quail_endpoint
+        if self.settings.quail_server_token:
+            mcp_env["AUTOPSY_QUAIL_SERVER_TOKEN"] = self.settings.quail_server_token
+
         mcp_config = {
             "mcpServers": {
                 "autopsy": {
                     **mcp_cmd,
-                    "env": {
-                        "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
-                        "AUTOPSY_URL": origin,
-                    },
+                    "env": mcp_env,
                 }
             }
         }
@@ -347,14 +373,22 @@ class ClaudeCodeAgentRunner:
         else:
             mcp_cmd = {"command": "python3", "args": ["-m", "autopsy.mcp_server"]}
 
+        mcp_env: dict[str, str] = {
+            "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
+            "AUTOPSY_URL": origin,
+            "AUTOPSY_QUAIL_MODEL": self.settings.quail_model,
+            "AUTOPSY_QUAIL_DEVICE": self.settings.quail_device,
+        }
+        if self.settings.quail_endpoint:
+            mcp_env["AUTOPSY_QUAIL_ENDPOINT"] = self.settings.quail_endpoint
+        if self.settings.quail_server_token:
+            mcp_env["AUTOPSY_QUAIL_SERVER_TOKEN"] = self.settings.quail_server_token
+
         mcp_config = {
             "mcpServers": {
                 "autopsy": {
                     **mcp_cmd,
-                    "env": {
-                        "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
-                        "AUTOPSY_URL": origin,
-                    },
+                    "env": mcp_env,
                 }
             }
         }
@@ -365,12 +399,20 @@ class ClaudeCodeAgentRunner:
             + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
             "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). "
             "SQL rule: always answer with deterministic DataFusion SQL, metadata filters, spans, "
-            "JSON functions, and regex (`~*` / `~` for substring matches) first (0 GPU). When AI functions are needed, "
-            "pre-filter with plain SQL/regex first, choose the cheapest AI function "
-            "(AI.IF -> AI.CLASSIFY -> AI.SCORE -> AI.EXTRACT -> AI.MAP), fuse multiple AI calls "
-            "over the same document column in one SELECT for KV reuse, and check behavior_traces "
-            "to avoid outcome leakage. When a chart helps answer the question, call ea_create_chart "
-            "so it appears live in the UI where the user can drag it onto their dashboard.]\n\n"
+            "and regex (`~*` / `~` for substring matches) first (0 GPU). Scalar fields from `metadata_json` "
+            "(such as `domain`, `threat_model`, `attack_category`, `mode`, etc.) are promoted as top-level columns "
+            "on `traces`, `failed_traces`, AND `behavior_traces` (leak-free keys only on `behavior_traces`). "
+            "Quail AI-SQL rules: (1) query ONE flat table directly (`FROM behavior_traces WHERE ...` or `FROM failed_traces WHERE ...`) — "
+            "NEVER `JOIN behavior_traces` to `traces` or wrap AI calls in a joined CTE (Quail's join dynamic filter can drop rows); "
+            "(2) avoid Postgres array subscripting `[1]` or `::` casts in Quail (use `CAST(x AS VARCHAR)`, `split_part`, `regexp_replace`, or promoted metadata columns); "
+            "(3) pre-filter with plain SQL/regex first, choose the cheapest AI function (`AI.IF` -> `AI.CLASSIFY` -> `AI.SCORE` -> `AI.EXTRACT` -> `AI.MAP`), "
+            "and fuse multiple AI calls over the same document column in one SELECT for KV reuse; "
+            "(4) keep row-level AI-SQL flat (no `GROUP BY`/`ORDER BY` above `AI.*`) so rows stream live to the UI progress bar, then aggregate in Python or follow-up SQL. "
+            "Chart rule: whenever you run an aggregation, model comparison, or AI-SQL classification/scoring query, "
+            "ALWAYS call `ea_create_chart` (passing aggregated `rows=[...]` for AI-SQL results, or `sql` / `trace_analysis` columns for plain SQL) "
+            "so a live draggable chart card appears immediately for the user to add to their Dashboard. "
+            "Style rule: keep chat responses concise and scannable (headline findings + compact summary table; "
+            "avoid dumping long raw row lists or essays into chat — let the live chart carry the detail).]\n\n"
         )
         full_prompt = message if session_id else (context_prefix + message)
 
@@ -397,10 +439,13 @@ class ClaudeCodeAgentRunner:
         if session_id:
             cmd.extend(["--resume", session_id])
 
-        yield {"type": "status", "status": "thinking"}
+        yield {"type": "status", "status": "starting Claude…"}
         proc: asyncio.subprocess.Process | None = None
         streamed_any_delta = False
+        need_paragraph_break = False
         latest_sid = session_id
+        emitted_sid: str | None = None
+        last_status = ""
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -410,7 +455,7 @@ class ClaudeCodeAgentRunner:
                 env={**os.environ, "AUTOPSY_URL": origin},
             )
             assert proc.stdout is not None
-            async for raw_line in proc.stdout:
+            async for raw_line in _iter_stream_lines(proc.stdout):
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if not line:
                     continue
@@ -421,7 +466,9 @@ class ClaudeCodeAgentRunner:
 
                 if ev.get("session_id"):
                     latest_sid = str(ev["session_id"])
-                    yield {"type": "session", "session_id": latest_sid}
+                    if latest_sid != emitted_sid:
+                        emitted_sid = latest_sid
+                        yield {"type": "session", "session_id": latest_sid}
 
                 etype = ev.get("type")
                 if etype == "stream_event":
@@ -429,14 +476,40 @@ class ClaudeCodeAgentRunner:
                     itype = inner.get("type")
                     if itype == "content_block_delta":
                         delta = inner.get("delta") or {}
-                        if delta.get("type") == "text_delta" and delta.get("text"):
+                        dtype = delta.get("type")
+                        if dtype == "text_delta" and delta.get("text"):
+                            if need_paragraph_break and streamed_any_delta:
+                                yield {"type": "delta", "text": "\n\n"}
+                            need_paragraph_break = False
                             streamed_any_delta = True
+                            if last_status != "streaming…":
+                                last_status = "streaming…"
+                                yield {"type": "status", "status": last_status}
                             yield {"type": "delta", "text": str(delta["text"])}
+                        elif dtype == "thinking_delta":
+                            if last_status != "thinking…":
+                                last_status = "thinking…"
+                                yield {"type": "status", "status": last_status}
+                        elif dtype == "input_json_delta":
+                            if not last_status.startswith("preparing "):
+                                last_status = "preparing tool call…"
+                                yield {"type": "status", "status": last_status}
                     elif itype == "content_block_start":
                         cb = inner.get("content_block") or {}
-                        if cb.get("type") == "tool_use" and cb.get("name"):
+                        cbtype = cb.get("type")
+                        if cbtype == "tool_use" and cb.get("name"):
                             tool_name = str(cb["name"]).replace("mcp__autopsy__", "")
+                            need_paragraph_break = streamed_any_delta
+                            last_status = f"preparing {tool_name}…"
                             yield {"type": "tool", "name": tool_name}
+                            yield {"type": "status", "status": last_status}
+                        elif cbtype == "thinking":
+                            if last_status != "thinking…":
+                                last_status = "thinking…"
+                                yield {"type": "status", "status": last_status}
+                        elif cbtype == "text":
+                            if streamed_any_delta:
+                                need_paragraph_break = True
                 elif etype == "assistant":
                     msg = ev.get("message") or {}
                     for blk in msg.get("content") or []:
@@ -444,10 +517,14 @@ class ClaudeCodeAgentRunner:
                             continue
                         if blk.get("type") == "tool_use" and blk.get("name"):
                             tool_name = str(blk["name"]).replace("mcp__autopsy__", "")
-                            yield {"type": "tool", "name": tool_name}
+                            last_status = f"running {tool_name}…"
+                            yield {"type": "status", "status": last_status}
                         elif blk.get("type") == "text" and blk.get("text") and not streamed_any_delta:
                             streamed_any_delta = True
                             yield {"type": "delta", "text": str(blk["text"])}
+                elif etype == "user":
+                    last_status = "processing tool result…"
+                    yield {"type": "status", "status": last_status}
                 elif etype == "result":
                     final_txt = str(ev.get("result") or "")
                     if final_txt and not streamed_any_delta:

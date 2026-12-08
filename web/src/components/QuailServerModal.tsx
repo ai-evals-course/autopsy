@@ -188,14 +188,15 @@ export function QuailServerModal({
         {/* Option 1: One-click Modal H100 */}
         <div className="filter-box" style={{ marginBottom: 14, background: "var(--subtle)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-            <strong style={{ fontSize: 13.5 }}>Option 1: Start Modal H100 GPU</strong>
+            <strong style={{ fontSize: 13.5 }}>Modal H100 GPU</strong>
             <span className="soft mono" style={{ fontSize: 11 }}>
-              modal_worker/app.py · qwen4-35b-a3b-fp8
+              modal_worker/app.py · {model}
             </span>
           </div>
           <p className="muted" style={{ margin: "0 0 10px", fontSize: 12.5 }}>
-            Deploys `modal_worker/app.py` with your local Modal login, warms an H100 container, and
-            connects `autopsy` automatically. Containers scale to zero after 15 minutes idle.
+            One click: creates a private Modal auth secret, deploys <code>modal_worker/app.py</code> with
+            your local Modal login, warms an H100 container, and saves the connection across restarts.
+            Containers scale to zero after 15 minutes idle.
           </p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <button
@@ -207,7 +208,9 @@ export function QuailServerModal({
                 ? "Deploying Modal H100…"
                 : status?.deploy.status === "warming"
                   ? "Warming H100 GPU…"
-                  : "Start Modal H100 GPU"}
+                  : isConnected
+                    ? "Redeploy & warm Modal H100"
+                    : "Start Modal H100 GPU"}
             </button>
             {status?.modal_cli_available && (
               <button
@@ -218,12 +221,26 @@ export function QuailServerModal({
                 Stop Modal GPU app
               </button>
             )}
+            {isConnected && status?.endpoint && (
+              <button
+                className="btn btn-sm btn-ghost"
+                disabled={busy || isDeploying}
+                onClick={() => void handleDisconnect()}
+              >
+                Disconnect
+              </button>
+            )}
             {!status?.modal_cli_available && (
               <span className="mono muted" style={{ fontSize: 11.5 }}>
                 Install Modal CLI first: <code>uv pip install modal &amp;&amp; modal setup</code>
               </span>
             )}
           </div>
+          {isConnected && status?.endpoint && (
+            <div className="mono soft" style={{ fontSize: 11, marginTop: 8, wordBreak: "break-all" }}>
+              Connected: {status.endpoint}
+            </div>
+          )}
           {status && status.deploy.logs.length > 0 && (
             <pre
               className="code-block"
@@ -235,11 +252,11 @@ export function QuailServerModal({
         </div>
 
         {/* Option 2: Connect existing Modal URL or self-hosted quail-server */}
-        <div className="filter-box" style={{ marginBottom: 12 }}>
-          <strong style={{ fontSize: 13.5, display: "block", marginBottom: 8 }}>
-            Option 2: Connect existing Modal URL or self-hosted `quail-server`
-          </strong>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <details className="filter-box" style={{ marginBottom: 12 }}>
+          <summary style={{ fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+            Advanced: connect an existing Modal URL or self-hosted <code>quail-server</code>
+          </summary>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
             <label style={{ fontSize: 12 }}>
               <span className="muted" style={{ display: "block", marginBottom: 3 }}>
                 Endpoint URL (<code>https://...modal.run</code> or <code>grpc://127.0.0.1:50051</code>)
@@ -285,18 +302,9 @@ export function QuailServerModal({
               >
                 Connect &amp; warm GPU
               </button>
-              {isConnected && status?.endpoint && (
-                <button
-                  className="btn btn-sm btn-ghost"
-                  disabled={busy}
-                  onClick={() => void handleDisconnect()}
-                >
-                  Disconnect
-                </button>
-              )}
             </div>
           </div>
-        </div>
+        </details>
 
         {msg && (
           <div className="callout info mono" style={{ fontSize: 11.5 }}>

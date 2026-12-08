@@ -70,13 +70,17 @@ def import_cmd(
 
 @app.command()
 def demo(
-    dataset: str = typer.Option("wildclawbench", help="Demo dataset slug"),
-    runs: str = typer.Option(
-        "openclaw-qwen3.8-27b,openclaw-claude-fable-5,openclaw-gpt-5.6-sol",
-        help="Comma-separated WildClawBench runs from internlm/WildClawBench-Trajectories (or 'all' for all 12 models)",
+    dataset: str = typer.Option("dtap", help="Demo dataset slug"),
+    source: str = typer.Option(
+        "dtap",
+        help="Demo source: 'dtap' (DTap-Bench red-teaming & safety), 'resolvebench', or 'wildclawbench'",
     ),
-    tasks: int = typer.Option(20, help="Number of shared tasks per model run (1–60)"),
-    offline_synthetic: bool = typer.Option(False, help="Seed offline synthetic traces instead of downloading WildClawBench"),
+    runs: str = typer.Option(
+        "claude-opus-4-6,claude-sonnet-4-5",
+        help="Comma-separated models/runs (or 'all')",
+    ),
+    tasks: int = typer.Option(100, help="Number of shared tasks per model"),
+    offline_synthetic: bool = typer.Option(False, help="Seed offline synthetic traces instead of downloading from HF"),
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8420, help="Bind port"),
     storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
@@ -88,9 +92,7 @@ def demo(
     device: str = typer.Option("h100-sxm", help="Quail GPU device"),
     seed_only: bool = typer.Option(False, help="Import demo data and exit without starting server"),
 ) -> None:
-    """Load real trajectories from internlm/WildClawBench-Trajectories and launch autopsy."""
-    from autopsy.wildclaw import AVAILABLE_RUNS, import_wildclawbench
-
+    """Load real multi-domain red-teaming trajectories (DTap-Bench) and launch autopsy."""
     cfg = get_settings()
     if storage:
         cfg.storage_uri = storage
@@ -103,13 +105,53 @@ def demo(
     if offline_synthetic:
         res = asyncio.run(seed_demo_dataset(ds))
         console.print(f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
-    else:
-        chosen = AVAILABLE_RUNS if runs.strip().lower() == "all" else [r.strip() for r in runs.split(",") if r.strip()]
+    elif source.strip().lower() == "dtap":
+        from autopsy.dtap import DEFAULT_MODELS, MODEL_DISPLAY_NAMES, import_dtap
+
+        chosen_models = (
+            list(MODEL_DISPLAY_NAMES.keys())
+            if runs.strip().lower() == "all"
+            else ([r.strip() for r in runs.split(",") if r.strip()] if "claude-" in runs or "gemini-" in runs else DEFAULT_MODELS)
+        )
+        console.print(
+            f"Downloading real red-teaming & safety trajectories from [bold]AI-Secure/DTap-Bench-Agent-Trajectories[/bold] "
+            f"({len(chosen_models)} models across Finance, Medical, Legal, Workflow, CRM)…"
+        )
+        res = asyncio.run(import_dtap(ds, models=chosen_models))
+        console.print(
+            f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
+            f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
+        )
+    elif source.strip().lower() == "wildclawbench":
+        from autopsy.wildclaw import AVAILABLE_RUNS, DEFAULT_RUNS, import_wildclawbench
+
+        chosen = (
+            AVAILABLE_RUNS
+            if runs.strip().lower() == "all"
+            else ([r.strip() for r in runs.split(",") if r.strip()] if "openclaw-" in runs else DEFAULT_RUNS)
+        )
         console.print(
             f"Downloading real trajectories from [bold]internlm/WildClawBench-Trajectories[/bold] "
             f"({len(chosen)} models × {tasks} tasks)…"
         )
         res = asyncio.run(import_wildclawbench(ds, runs=chosen, max_tasks_per_run=tasks))
+        console.print(
+            f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
+            f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
+        )
+    else:
+        from autopsy.resolvebench import MODEL_DISPLAY_NAMES, import_resolvebench
+
+        chosen_models = (
+            list(MODEL_DISPLAY_NAMES.keys())
+            if runs.strip().lower() == "all"
+            else [r.strip() for r in runs.split(",") if r.strip()]
+        )
+        console.print(
+            f"Downloading real customer-support trajectories from [bold]Hubble42/ResolveBench[/bold] "
+            f"({len(chosen_models)} models × {tasks} tasks)…"
+        )
+        res = asyncio.run(import_resolvebench(ds, models=chosen_models, trials=[1], max_tasks=tasks))
         console.print(
             f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
             f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."

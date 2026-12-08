@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,6 +37,62 @@ class Settings(BaseSettings):
     port: int = 8420
     api_token: str | None = None
     web_dist_dir: str | None = None
+
+
+def connection_file(storage_uri: str) -> Path | None:
+    if "://" in storage_uri:
+        return None
+    return Path(storage_uri).expanduser() / "quail_connection.json"
+
+
+def load_saved_connection(cfg: Settings, *, force: bool = False) -> None:
+    if cfg.quail_endpoint and not force:
+        return
+    path = connection_file(cfg.storage_uri)
+    if path is None or not path.exists():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if data.get("endpoint"):
+        cfg.quail_endpoint = str(data["endpoint"]).strip()
+    if data.get("token") and (force or not cfg.quail_server_token):
+        cfg.quail_server_token = str(data["token"]).strip()
+    if data.get("model"):
+        cfg.quail_model = str(data["model"]).strip()
+    if data.get("device"):
+        cfg.quail_device = str(data["device"]).strip()
+
+
+def save_connection(cfg: Settings) -> None:
+    path = connection_file(cfg.storage_uri)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "endpoint": cfg.quail_endpoint or "",
+            "token": cfg.quail_server_token or "",
+            "model": cfg.quail_model,
+            "device": cfg.quail_device,
+        }
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+    except Exception:
+        pass
+
+
+def clear_connection(cfg: Settings) -> None:
+    path = connection_file(cfg.storage_uri)
+    if path is not None and path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def get_settings() -> Settings:

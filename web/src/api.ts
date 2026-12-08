@@ -212,6 +212,12 @@ export const api = {
   listOpenCodes: (dataset: string) =>
     req<{ open_codes: OpenCodeSummary[] }>(`/d/${dataset}/open-codes.json`),
 
+  clearOpenCodes: (dataset: string, onlyAiDrafts = false) =>
+    req<{ cleared: number; only_ai_drafts: boolean }>(
+      `/api/v1/datasets/${dataset}/open-codes?only_ai_drafts=${onlyAiDrafts}`,
+      { method: "DELETE" },
+    ),
+
   listAxialCodes: (dataset: string) =>
     req<{ axial_codes: AxialCodeItem[] }>(`/d/${dataset}/axial-codes.json`),
 
@@ -234,6 +240,16 @@ export const api = {
 
   applyAxialCodes: (dataset: string) =>
     req<{ links_written: number }>(`/api/v1/datasets/${dataset}/axial-codes/apply`, { method: "POST" }),
+
+  deleteAxialCode: (dataset: string, id: string) =>
+    req<{ deleted: boolean; axial_code_id: string }>(`/api/v1/datasets/${dataset}/axial-codes/${id}`, {
+      method: "DELETE",
+    }),
+
+  clearAxialCodes: (dataset: string) =>
+    req<{ deleted_axial_codes: number; deleted_links: number }>(`/api/v1/datasets/${dataset}/axial-codes`, {
+      method: "DELETE",
+    }),
 
   getCharts: (dataset: string) =>
     req<{ dataset: string; charts: Record<string, ChartSpec> }>(`/d/${dataset}/charts.json`),

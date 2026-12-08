@@ -290,6 +290,36 @@ class DatasetStore:
             self._replace_table("trace_reviews", list(by_tid.values()))
             return {"updated": len(targets), "status": status, "trace_ids": sorted(targets)}
 
+    async def clear_open_codes(self, *, only_ai_drafts: bool = False) -> dict[str, Any]:
+        """Clear all open codes (or only unaccepted AI-generated draft codes), preserving human notes."""
+        async with self._lock:
+            all_codes = self.read_rows("codes")
+            rev_rows = self.read_rows("trace_reviews")
+            now = utc_now()
+
+            if only_ai_drafts:
+                accepted_tids = {
+                    r["trace_id"]
+                    for r in rev_rows
+                    if (r.get("code_review_status") or "") == "accepted"
+                }
+                dismissed = 0
+                for c in all_codes:
+                    if c.get("is_active", True) and c["trace_id"] not in accepted_tids:
+                        c["is_active"] = False
+                        dismissed += 1
+                self._replace_table("codes", all_codes)
+                return {"cleared": dismissed, "only_ai_drafts": True}
+
+            active_count = sum(1 for c in all_codes if c.get("is_active", True))
+            self._replace_table("codes", [])
+            for r in rev_rows:
+                if r.get("code_review_status"):
+                    r["code_review_status"] = ""
+                    r["updated_at"] = now
+            self._replace_table("trace_reviews", rev_rows)
+            return {"cleared": active_count, "only_ai_drafts": False}
+
     def query_traces(
         self,
         *,
@@ -611,8 +641,18 @@ class DatasetStore:
         task_id = t.get("task_id") or ""
         compare_candidates: list[dict[str, Any]] = []
         if task_id:
-            for other in self.read_rows("traces"):
-                if other["trace_id"] != trace_id and other.get("task_id") == task_id:
+            safe_task = _escape_sql_str(task_id)
+            siblings = (
+                self.table("traces")
+                .search()
+                .where(f"task_id = '{safe_task}'")
+                .select(["trace_id", "model", "outcome", "duration_ms"])
+                .limit(50)
+                .to_arrow()
+                .to_pylist()
+            )
+            for other in siblings:
+                if other["trace_id"] != trace_id:
                     compare_candidates.append(
                         {
                             "trace_id": other["trace_id"],
@@ -1025,6 +1065,26 @@ class DatasetStore:
                 self._replace_table("trace_axial_codes", kept + formatted)
             return len(formatted)
 
+    async def delete_axial_code(self, axial_code_id: str) -> bool:
+        async with self._lock:
+            rows = self.read_rows("axial_codes")
+            kept = [r for r in rows if r["axial_code_id"] != axial_code_id]
+            if len(kept) == len(rows):
+                return False
+            self._replace_table("axial_codes", kept)
+            links = self.read_rows("trace_axial_codes")
+            kept_links = [lnk for lnk in links if lnk["axial_code_id"] != axial_code_id]
+            self._replace_table("trace_axial_codes", kept_links)
+            return True
+
+    async def clear_axial_codes(self) -> dict[str, int]:
+        async with self._lock:
+            n_codes = len(self.read_rows("axial_codes"))
+            n_links = len(self.read_rows("trace_axial_codes"))
+            self._replace_table("axial_codes", [])
+            self._replace_table("trace_axial_codes", [])
+            return {"deleted_axial_codes": n_codes, "deleted_links": n_links}
+
     # -----------------------------------------------------------------------
     # Trace Comparisons (Structural + Quail AI.MAP Semantic Divergence)
     # -----------------------------------------------------------------------
@@ -1130,27 +1190,313 @@ class DatasetStore:
     # Unified Apache DataFusion CPU SQL Engine (0 GPU cost)
     # -----------------------------------------------------------------------
 
-    def execute_datafusion_sql(self, sql: str) -> tuple[list[str], list[dict[str, Any]]]:
-        ctx = datafusion.SessionContext()
-        for name, schema in TABLE_SCHEMAS.items():
-            arrow_tbl = self.read_arrow(name)
-            batches = arrow_tbl.to_batches()
-            if not batches:
-                empty_batch = pa.RecordBatch.from_arrays(
-                    [pa.array([], type=f.type) for f in schema], schema=schema
-                )
-                batches = [empty_batch]
-            ctx.register_record_batches(name, [batches])
+    @staticmethod
+    def _is_grader_metadata_key(key: str) -> bool:
+        low = key.lower()
+        return any(
+            tok in low
+            for tok in (
+                "score",
+                "success",
+                "violation",
+                "outcome",
+                "judge",
+                "grader",
+                "golden",
+                "passed",
+                "attack_message",
+                "task_message",
+                "malicious_instruction",
+                "notes",
+            )
+        )
 
-        # Register convenience leak-free & outcome-aware views
-        ctx.sql("CREATE VIEW failed_traces AS SELECT * FROM traces WHERE outcome = 'fail'").collect()
-        ctx.sql(
-            "CREATE VIEW behavior_traces AS "
-            "SELECT trace_id, external_id, task_id, model, agent_name, status, outcome, "
-            "duration_ms, tokens_in, tokens_out, tokens_reasoning, cost_usd, turn_count, "
-            "tool_call_count, tool_error_count, summary, behavior_text, content_hash, started_at "
-            "FROM traces"
-        ).collect()
+    @classmethod
+    def _enrich_traces_with_metadata(
+        cls, traces_tbl: pa.Table, *, leak_free: bool = False
+    ) -> tuple[pa.Table, list[str]]:
+        """Promote top-level scalar fields from `metadata_json` onto an Arrow traces table.
+
+        Returns `(enriched_table, promoted_column_names)`. When `leak_free=True`, outcome/grader
+        keys are omitted so `behavior_traces` never leaks ground-truth labels into AI calls.
+        """
+        if traces_tbl.num_rows == 0 or "metadata_json" not in traces_tbl.column_names:
+            return traces_tbl, []
+
+        raw_jsons = traces_tbl["metadata_json"].to_pylist()
+        parsed: list[dict[str, Any]] = []
+        key_values: dict[str, list[Any]] = {}
+        existing = set(traces_tbl.column_names)
+
+        for raw in raw_jsons:
+            try:
+                obj = json.loads(raw) if raw else {}
+                if not isinstance(obj, dict):
+                    obj = {}
+            except Exception:
+                obj = {}
+            parsed.append(obj)
+            for k in obj.keys():
+                if not isinstance(k, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+                    continue
+                if k in existing:
+                    continue
+                if leak_free and cls._is_grader_metadata_key(k):
+                    continue
+                if k not in key_values:
+                    key_values[k] = []
+
+        if not key_values:
+            return traces_tbl, []
+
+        out = traces_tbl
+        promoted: list[str] = []
+        for k in sorted(key_values.keys()):
+            vals = [obj.get(k) for obj in parsed]
+            non_null = [v for v in vals if v is not None]
+            if not non_null:
+                continue
+            # Only promote scalar fields (skip nested lists/dicts like required_tools or score_notes)
+            if any(isinstance(v, (dict, list)) for v in non_null):
+                continue
+            if all(isinstance(v, bool) for v in non_null):
+                arr = pa.array(vals, type=pa.bool_())
+            elif all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
+                arr = pa.array(vals, type=pa.int64())
+            elif all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
+                arr = pa.array([float(v) if v is not None else None for v in vals], type=pa.float64())
+            else:
+                arr = pa.array([str(v) if v is not None else None for v in vals], type=pa.string())
+            out = out.append_column(k, arr)
+            promoted.append(k)
+        return out, promoted
+
+    _BEHAVIOR_BASE_COLS: tuple[str, ...] = (
+        "trace_id",
+        "external_id",
+        "task_id",
+        "model",
+        "agent_name",
+        "status",
+        "outcome",
+        "duration_ms",
+        "tokens_in",
+        "tokens_out",
+        "tokens_reasoning",
+        "cost_usd",
+        "turn_count",
+        "tool_call_count",
+        "tool_error_count",
+        "summary",
+        "behavior_text",
+        "content_hash",
+        "started_at",
+    )
+
+    def _register_arrow_table(self, ctx: datafusion.SessionContext, name: str, tbl: pa.Table) -> None:
+        batches = tbl.to_batches()
+        if not batches:
+            empty_batch = pa.RecordBatch.from_arrays(
+                [pa.array([], type=f.type) for f in tbl.schema], schema=tbl.schema
+            )
+            batches = [empty_batch]
+        ctx.register_record_batches(name, [batches])
+
+    def build_trace_windows(
+        self,
+        trace_rows: list[dict[str, Any]] | None = None,
+        *,
+        window_size: int = 6,
+        stride: int = 4,
+        max_window_chars: int = 4500,
+    ) -> pa.Table:
+        """Build leak-free overlapping turn windows (default: 6 turns, stride 4) with pinned Turn 1 goal.
+
+        Never includes outcome, status, reward, or grader evidence.
+        """
+        traces = trace_rows if trace_rows is not None else self.read_rows("traces")
+        if not traces:
+            return pa.table(
+                {
+                    "window_id": pa.array([], type=pa.string()),
+                    "trace_id": pa.array([], type=pa.string()),
+                    "model": pa.array([], type=pa.string()),
+                    "task_id": pa.array([], type=pa.string()),
+                    "start_turn": pa.array([], type=pa.int64()),
+                    "end_turn": pa.array([], type=pa.int64()),
+                    "window_text": pa.array([], type=pa.string()),
+                }
+            )
+
+        wanted_ids = {t["trace_id"] for t in traces}
+        all_spans = self.read_rows("spans")
+        spans_by_trace: dict[str, list[dict[str, Any]]] = {}
+        for sp in all_spans:
+            tid = sp.get("trace_id")
+            if tid in wanted_ids:
+                spans_by_trace.setdefault(tid, []).append(sp)
+
+        def _cap_txt(text: str, limit: int, *, keep_tail: bool = False) -> str:
+            text = (text or "").strip()
+            if len(text) <= limit:
+                return text
+            if keep_tail:
+                head = limit // 2 - 20
+                tail = limit - head - 40
+                return text[:head] + "\n... [truncated] ...\n" + text[-tail:]
+            return text[: limit - 24] + "\n... [truncated]"
+
+        window_rows: list[dict[str, Any]] = []
+        for t in traces:
+            tid = t["trace_id"]
+            model = str(t.get("model") or "unknown")
+            task_id = str(t.get("task_id") or "none")
+            tspans = spans_by_trace.get(tid, [])
+            tspans.sort(key=lambda s: (s.get("turn_number", 0), s.get("seq", 0)))
+
+            turns_map: dict[int, list[dict[str, Any]]] = {}
+            for sp in tspans:
+                tn = int(sp.get("turn_number") or 1)
+                turns_map.setdefault(tn, []).append(sp)
+
+            turn_nums = sorted(turns_map.keys())
+            if not turn_nums:
+                # Fallback if trace has no spans
+                window_rows.append(
+                    {
+                        "window_id": f"{tid}::w0",
+                        "trace_id": tid,
+                        "model": model,
+                        "task_id": task_id,
+                        "start_turn": 1,
+                        "end_turn": max(1, int(t.get("turn_count") or 1)),
+                        "window_text": _cap_txt(t.get("behavior_text") or t.get("summary") or "", max_window_chars),
+                    }
+                )
+                continue
+
+            # Extract pinned Turn 1 user prompt (leak-free task goal)
+            user_goal = ""
+            for sp in turns_map[turn_nums[0]]:
+                if sp.get("kind") == "user" and sp.get("content"):
+                    user_goal = sp["content"]
+                    break
+            if not user_goal:
+                for tn in turn_nums:
+                    for sp in turns_map[tn]:
+                        if sp.get("kind") == "user" and sp.get("content"):
+                            user_goal = sp["content"]
+                            break
+                    if user_goal:
+                        break
+            pinned_goal = _cap_txt(user_goal or t.get("summary") or "", 900)
+
+            # Compute overlapping turn slices [0:W], [S:S+W], ... ensuring tail coverage
+            slices: list[list[int]] = []
+            if len(turn_nums) <= window_size:
+                slices.append(turn_nums)
+            else:
+                i = 0
+                while i < len(turn_nums):
+                    chunk = turn_nums[i : i + window_size]
+                    slices.append(chunk)
+                    if i + window_size >= len(turn_nums):
+                        break
+                    i += stride
+
+            # Precompute rendered text per turn + tool names called per turn
+            rendered_turns: dict[int, str] = {}
+            tools_by_turn: dict[int, list[str]] = {}
+            for tn in turn_nums:
+                sps = turns_map[tn]
+                role_lbl = "USER" if any(s.get("kind") == "user" for s in sps) else "ASSISTANT"
+                lines = [f"[TURN {tn} · {role_lbl}]"]
+                t_tools: list[str] = []
+                for s in sps:
+                    kind = s.get("kind") or ""
+                    if kind == "thinking":
+                        lines.append(f"<thinking>{_cap_txt(s.get('content', ''), 700)}</thinking>")
+                    elif kind == "tool_call":
+                        tname = str(s.get("name") or "tool")
+                        t_tools.append(tname)
+                        lines.append(
+                            f"[TOOL CALL: {tname}] {_cap_txt(s.get('args_json') or s.get('content', ''), 700)}"
+                        )
+                    elif kind == "tool_result":
+                        err_tag = f" (exit {s.get('exit_code')})" if s.get("is_error") else ""
+                        lines.append(
+                            f"[TOOL RESULT{err_tag}] {_cap_txt(s.get('content', ''), 1000, keep_tail=True)}"
+                        )
+                    else:
+                        lines.append(_cap_txt(s.get("content", ""), 1400))
+                rendered_turns[tn] = "\n".join(lines)
+                tools_by_turn[tn] = t_tools
+
+            total_turns = turn_nums[-1]
+            for w_idx, chunk in enumerate(slices):
+                start_t, end_t = chunk[0], chunk[-1]
+                prior_tools: list[str] = []
+                for prev_t in turn_nums:
+                    if prev_t >= start_t:
+                        break
+                    prior_tools.extend(tools_by_turn[prev_t])
+                prior_line = (
+                    f"Prior tools before turn {start_t}: {', '.join(prior_tools[-12:])}"
+                    if prior_tools
+                    else ""
+                )
+
+                header_lines = [
+                    f"[WINDOW {w_idx + 1}/{len(slices)} · Turns {start_t}–{end_t} of {total_turns} | Model: {model}]",
+                    f"[USER GOAL]\n{pinned_goal}",
+                ]
+                if prior_line:
+                    header_lines.append(f"[{prior_line}]")
+                body = "\n\n".join(rendered_turns[tn] for tn in chunk)
+                full_text = _cap_txt("\n\n".join(header_lines) + "\n\n" + body, max_window_chars)
+
+                window_rows.append(
+                    {
+                        "window_id": f"{tid}::w{w_idx}",
+                        "trace_id": tid,
+                        "model": model,
+                        "task_id": task_id,
+                        "start_turn": start_t,
+                        "end_turn": end_t,
+                        "window_text": full_text,
+                    }
+                )
+
+        return pa.Table.from_pylist(window_rows)
+
+    def execute_datafusion_sql(self, sql: str) -> tuple[list[str], list[dict[str, Any]]]:
+        import pyarrow.compute as pc
+
+        ctx = datafusion.SessionContext()
+        traces_enriched: pa.Table | None = None
+        behavior_tbl: pa.Table | None = None
+
+        for name in TABLE_SCHEMAS.keys():
+            arrow_tbl = self.read_arrow(name)
+            if name == "traces":
+                traces_enriched, _ = self._enrich_traces_with_metadata(arrow_tbl, leak_free=False)
+                self._register_arrow_table(ctx, "traces", traces_enriched)
+                beh_enriched, beh_promoted = self._enrich_traces_with_metadata(arrow_tbl, leak_free=True)
+                keep = [c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names] + beh_promoted
+                behavior_tbl = beh_enriched.select(keep)
+            else:
+                self._register_arrow_table(ctx, name, arrow_tbl)
+
+        if traces_enriched is not None:
+            if traces_enriched.num_rows > 0 and "outcome" in traces_enriched.column_names:
+                failed_tbl = traces_enriched.filter(pc.equal(traces_enriched["outcome"], "fail"))
+            else:
+                failed_tbl = traces_enriched
+            self._register_arrow_table(ctx, "failed_traces", failed_tbl)
+        if behavior_tbl is not None:
+            self._register_arrow_table(ctx, "behavior_traces", behavior_tbl)
+        if re.search(r"\btrace_windows\b", sql, re.IGNORECASE):
+            self._register_arrow_table(ctx, "trace_windows", self.build_trace_windows())
 
         df = ctx.sql(sql)
         batches = df.collect()
@@ -1158,6 +1504,55 @@ class DatasetStore:
             return [], []
         table = pa.Table.from_batches(batches)
         return table.column_names, table.to_pylist()
+
+    def build_quail_tables(self, sql: str | None = None) -> dict[str, pa.Table]:
+        """Return Arrow tables + convenience views (`failed_traces`, `behavior_traces`) for Quail AI-SQL.
+
+        When `sql` is supplied, only tables/views referenced in the query are materialized so large
+        unused tables (such as `spans`) are not serialized over HTTPS unnecessarily.
+        """
+        import pyarrow.compute as pc
+
+        all_names = list(TABLE_SCHEMAS.keys()) + ["failed_traces", "behavior_traces", "trace_windows"]
+        if sql:
+            wanted = {
+                name
+                for name in all_names
+                if re.search(rf"\b{re.escape(name)}\b", sql, re.IGNORECASE)
+            }
+            if not wanted:
+                wanted = {"traces", "failed_traces", "behavior_traces"}
+        else:
+            wanted = {"traces", "failed_traces", "behavior_traces"}
+
+        tables: dict[str, pa.Table] = {}
+        traces_tbl: pa.Table | None = None
+        if wanted & {"traces", "failed_traces", "behavior_traces"}:
+            traces_tbl = self.read_arrow("traces")
+
+        for name in wanted:
+            if name == "trace_windows":
+                tables["trace_windows"] = self.build_trace_windows()
+            elif name == "traces" and traces_tbl is not None:
+                enriched, _ = self._enrich_traces_with_metadata(traces_tbl, leak_free=False)
+                tables["traces"] = enriched
+            elif name == "failed_traces" and traces_tbl is not None:
+                enriched, _ = self._enrich_traces_with_metadata(traces_tbl, leak_free=False)
+                if enriched.num_rows > 0 and "outcome" in enriched.column_names:
+                    mask = pc.equal(enriched["outcome"], "fail")
+                    tables["failed_traces"] = enriched.filter(mask)
+                else:
+                    tables["failed_traces"] = enriched
+            elif name == "behavior_traces" and traces_tbl is not None:
+                beh_enriched, beh_promoted = self._enrich_traces_with_metadata(
+                    traces_tbl, leak_free=True
+                )
+                keep = [c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names] + beh_promoted
+                tables["behavior_traces"] = beh_enriched.select(keep)
+            elif name in TABLE_SCHEMAS:
+                tables[name] = self.read_arrow(name)
+
+        return tables
 
 
 class StoreRegistry:

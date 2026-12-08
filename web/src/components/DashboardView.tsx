@@ -13,11 +13,24 @@ export interface DraftChart {
   mosaic_spec: Record<string, unknown>;
 }
 
+export interface SqlProgressEvent {
+  query_id: string;
+  status: "running" | "streaming" | "done" | "error";
+  sql: string;
+  rows_done: number;
+  total_rows: number;
+  elapsed_s: number;
+  model?: string;
+  error?: string;
+  sample_rows?: Array<Record<string, unknown>>;
+}
+
 interface ChatMsg {
   id: string;
   role: "user" | "assistant";
   text: string;
   tools?: string[];
+  status?: string;
   streaming?: boolean;
 }
 
@@ -29,11 +42,15 @@ export function DashboardView({
   currentUrl,
   draftCharts,
   onDismissDraft,
+  sqlProgress,
+  onDismissSqlProgress,
 }: {
   dataset: string;
   currentUrl: string;
   draftCharts: DraftChart[];
   onDismissDraft: (id: string) => void;
+  sqlProgress?: SqlProgressEvent | null;
+  onDismissSqlProgress?: () => void;
 }) {
   const [savedCharts, setSavedCharts] = useState<PinnedChart[]>([]);
   const [defaultCharts, setDefaultCharts] = useState<Record<string, ChartSpec>>({});
@@ -45,9 +62,31 @@ export function DashboardView({
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [liveElapsed, setLiveElapsed] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const sqlStartRef = useRef<{ qid: string; startedAt: number } | null>(null);
+
+  useEffect(() => {
+    if (!sqlProgress || (sqlProgress.status !== "running" && sqlProgress.status !== "streaming")) {
+      sqlStartRef.current = null;
+      return;
+    }
+    if (!sqlStartRef.current || sqlStartRef.current.qid !== sqlProgress.query_id) {
+      sqlStartRef.current = {
+        qid: sqlProgress.query_id,
+        startedAt: Date.now() - Math.round((sqlProgress.elapsed_s || 0) * 1000),
+      };
+    }
+    const tick = () => {
+      if (!sqlStartRef.current) return;
+      setLiveElapsed(Math.max(0, (Date.now() - sqlStartRef.current.startedAt) / 1000));
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [sqlProgress?.query_id, sqlProgress?.status]);
 
   const load = async () => {
     const [p, c] = await Promise.all([api.listPinnedCharts(dataset), api.getCharts(dataset)]);
@@ -65,7 +104,7 @@ export function DashboardView({
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, draftCharts.length]);
+  }, [messages, draftCharts.length, sqlProgress?.rows_done, sqlProgress?.status]);
 
   const stopGeneration = () => {
     abortRef.current?.abort();
@@ -119,7 +158,14 @@ export function DashboardView({
         for (const raw of lines) {
           const trimmed = raw.trim();
           if (!trimmed) continue;
-          let ev: { type?: string; text?: string; name?: string; session_id?: string; error?: string };
+          let ev: {
+            type?: string;
+            text?: string;
+            name?: string;
+            status?: string;
+            session_id?: string;
+            error?: string;
+          };
           try {
             ev = JSON.parse(trimmed);
           } catch {
@@ -127,13 +173,16 @@ export function DashboardView({
           }
           if (ev.type === "session" && ev.session_id) {
             setSessionId(ev.session_id);
+          } else if (ev.type === "status" && ev.status) {
+            const st = ev.status;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, status: st } : m)),
+            );
           } else if (ev.type === "tool" && ev.name) {
             const tname = ev.name;
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantId
-                  ? { ...m, tools: m.tools?.includes(tname) ? m.tools : [...(m.tools ?? []), tname] }
-                  : m,
+                m.id === assistantId ? { ...m, tools: [...(m.tools ?? []), tname] } : m,
               ),
             );
           } else if (ev.type === "delta" && ev.text) {
@@ -146,14 +195,19 @@ export function DashboardView({
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
-                  ? { ...m, streaming: false, text: m.text ? `${m.text}\n\nError: ${errMsg}` : `Error: ${errMsg}` }
+                  ? {
+                      ...m,
+                      streaming: false,
+                      status: undefined,
+                      text: m.text ? `${m.text}\n\nError: ${errMsg}` : `Error: ${errMsg}`,
+                    }
                   : m,
               ),
             );
           } else if (ev.type === "done") {
             if (ev.session_id) setSessionId(ev.session_id);
             setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, streaming: false } : m)),
+              prev.map((m) => (m.id === assistantId ? { ...m, streaming: false, status: undefined } : m)),
             );
           }
         }
@@ -310,12 +364,10 @@ export function DashboardView({
                 <div
                   key={m.id}
                   style={{
-                    padding: "10px 12px",
+                    padding: "10px 14px",
                     borderRadius: 6,
                     background: m.role === "user" ? "var(--subtle)" : "var(--surface)",
                     border: "1px solid var(--border)",
-                    borderLeft:
-                      m.role === "assistant" ? "3px solid var(--crimson)" : "1px solid var(--border)",
                   }}
                 >
                   <div
@@ -324,16 +376,19 @@ export function DashboardView({
                   >
                     <span>{m.role === "user" ? "YOU" : "CLAUDE CODE"}</span>
                     {m.streaming && (
-                      <span style={{ color: "var(--crimson)" }}>
-                        {m.text ? "streaming…" : m.tools?.length ? "running tools…" : "thinking…"}
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--ink-muted)" }}>
+                        <span className="pulse-dot" style={{ background: "var(--crimson)" }} />
+                        {m.status || (m.text ? "streaming…" : m.tools?.length ? "running tools…" : "thinking…")}
                       </span>
                     )}
                   </div>
                   {m.tools && m.tools.length > 0 && (
                     <div className="chip-row" style={{ marginBottom: 6 }}>
-                      {m.tools.map((t) => (
+                      {Array.from(
+                        m.tools.reduce((acc, name) => acc.set(name, (acc.get(name) ?? 0) + 1), new Map<string, number>()),
+                      ).map(([t, count]) => (
                         <span key={t} className="chip chip-static mono" style={{ fontSize: 10.5 }}>
-                          {t}
+                          {count > 1 ? `${t} ×${count}` : t}
                         </span>
                       ))}
                     </div>
@@ -351,6 +406,157 @@ export function DashboardView({
                   )}
                 </div>
               ))}
+
+              {/* Live Quail GPU AI-SQL progress + streaming row preview */}
+              {sqlProgress && (
+                <div
+                  className="filter-box"
+                  style={{
+                    background: "var(--subtle)",
+                    borderColor:
+                      sqlProgress.status === "error"
+                        ? "var(--crimson)"
+                        : sqlProgress.status === "done"
+                          ? "var(--border)"
+                          : "var(--border-strong)",
+                    padding: "10px 12px",
+                  }}
+                >
+                  <div
+                    className="mono"
+                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, marginBottom: 6 }}
+                  >
+                    {(sqlProgress.status === "running" || sqlProgress.status === "streaming") && (
+                      <span className="pulse-dot" style={{ background: "#137a45" }} />
+                    )}
+                    <strong style={{ fontSize: 11.5 }}>
+                      {sqlProgress.status === "running"
+                        ? "Quail GPU · running query…"
+                        : sqlProgress.status === "streaming"
+                          ? "Quail GPU · streaming rows…"
+                          : sqlProgress.status === "error"
+                            ? "Quail GPU · query error"
+                            : "Quail GPU · completed"}
+                    </strong>
+                    <span className="soft">
+                      {sqlProgress.rows_done} / {sqlProgress.total_rows || "?"} rows ·{" "}
+                      {(sqlProgress.status === "running" || sqlProgress.status === "streaming"
+                        ? liveElapsed
+                        : sqlProgress.elapsed_s
+                      ).toFixed(1)}
+                      s{sqlProgress.model ? ` · ${sqlProgress.model}` : ""}
+                    </span>
+                    <div style={{ flex: 1 }} />
+                    {sqlProgress.status !== "running" && sqlProgress.status !== "streaming" && onDismissSqlProgress && (
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
+                        onClick={onDismissSqlProgress}
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      height: 4,
+                      borderRadius: 2,
+                      background: "var(--border)",
+                      overflow: "hidden",
+                      marginBottom: sqlProgress.sample_rows && sqlProgress.sample_rows.length > 0 ? 8 : 0,
+                    }}
+                  >
+                    {sqlProgress.status === "running" && sqlProgress.rows_done === 0 ? (
+                      <div
+                        className="progress-indeterminate"
+                        style={{ background: "#137a45" }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          height: "100%",
+                          width: `${
+                            sqlProgress.status === "done"
+                              ? 100
+                              : sqlProgress.total_rows > 0
+                                ? Math.min(100, Math.round((100 * sqlProgress.rows_done) / sqlProgress.total_rows))
+                                : 15
+                          }%`,
+                          background: sqlProgress.status === "error" ? "var(--crimson)" : "#137a45",
+                          transition: "width 180ms ease-out",
+                        }}
+                      />
+                    )}
+                  </div>
+                  {sqlProgress.error && (
+                    <div className="mono" style={{ fontSize: 11, color: "var(--crimson)", marginTop: 6 }}>
+                      {sqlProgress.error}
+                    </div>
+                  )}
+                  {sqlProgress.sample_rows && sqlProgress.sample_rows.length > 0 && (
+                    <div style={{ overflowX: "auto", maxHeight: 150, overflowY: "auto" }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+                        <thead>
+                          <tr>
+                            {Object.keys(sqlProgress.sample_rows[0])
+                              .slice(0, 6)
+                              .map((col) => (
+                                <th
+                                  key={col}
+                                  className="mono soft"
+                                  style={{
+                                    textAlign: "left",
+                                    padding: "3px 6px",
+                                    borderBottom: "1px solid var(--border)",
+                                    fontWeight: 500,
+                                  }}
+                                >
+                                  {col}
+                                </th>
+                              ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sqlProgress.sample_rows.map((row, rIdx) => (
+                            <tr key={rIdx}>
+                              {Object.keys(sqlProgress.sample_rows![0])
+                                .slice(0, 6)
+                                .map((col) => {
+                                  const raw = row[col];
+                                  const txt =
+                                    typeof raw === "boolean"
+                                      ? raw
+                                        ? "true"
+                                        : "false"
+                                      : raw === null || raw === undefined
+                                        ? "—"
+                                        : String(raw);
+                                  return (
+                                    <td
+                                      key={col}
+                                      className="mono"
+                                      style={{
+                                        padding: "3px 6px",
+                                        borderBottom: "1px solid var(--border)",
+                                        maxWidth: 160,
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                      title={txt}
+                                    >
+                                      {txt}
+                                    </td>
+                                  );
+                                })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Draggable charts generated by Claude during the chat */}
               {draftCharts.map((draft) => (

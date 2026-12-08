@@ -3,6 +3,53 @@ import { Coordinator, RestConnector } from "@uwdata/mosaic-core";
 import { astToDOM, parseSpec, type Spec } from "@uwdata/mosaic-spec";
 import { createAPIContext } from "@uwdata/vgplot";
 
+/** Normalize bar chart specs so numeric-looking categorical labels use explicit band scales (suppressing Observable Plot's ⚠️ warning), stack consistently, and include a color legend when fill maps to a data field. */
+function normalizeSpec(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(raw.plot)) return raw;
+  const entries = raw.plot as Array<Record<string, unknown>>;
+  let hasBarY = false;
+  let hasBarX = false;
+  let hasLegend = false;
+  let hasColorField = false;
+
+  const nextEntries = entries.map((entry) => {
+    if (typeof entry.legend === "string") {
+      hasLegend = true;
+      return entry;
+    }
+    if (entry.mark === "barY") hasBarY = true;
+    if (entry.mark === "barX") hasBarX = true;
+
+    const fill = typeof entry.fill === "string" ? entry.fill : null;
+    const isColorField = Boolean(
+      fill &&
+        (Array.isArray(entry.data)
+          ? entry.data.length > 0 &&
+            typeof entry.data[0] === "object" &&
+            entry.data[0] !== null &&
+            fill in (entry.data[0] as Record<string, unknown>)
+          : !fill.startsWith("#") && !fill.startsWith("rgb") && !fill.startsWith("var(")),
+    );
+    if (isColorField) hasColorField = true;
+
+    if (isColorField && fill && Array.isArray(entry.data)) {
+      const sorted = [...(entry.data as Array<Record<string, unknown>>)].sort((a, b) =>
+        String(a?.[fill] ?? "").localeCompare(String(b?.[fill] ?? "")),
+      );
+      return { ...entry, data: sorted };
+    }
+    return entry;
+  });
+
+  const next: Record<string, unknown> = {
+    ...raw,
+    plot: hasColorField && !hasLegend ? [...nextEntries, { legend: "color" }] : nextEntries,
+  };
+  if (hasBarY && next.xScale === undefined) next.xScale = "band";
+  if (hasBarX && next.yScale === undefined) next.yScale = "band";
+  return next;
+}
+
 /** Renders a live interactive cross-filtered Mosaic specification backed by our LanceDB/DuckDB Arrow IPC endpoint. */
 export function MosaicChart({
   dataset,
@@ -40,7 +87,7 @@ export function MosaicChart({
           { preagg: { enabled: false } },
         );
         const api = createAPIContext({ coordinator });
-        const ast = parseSpec(spec as unknown as Spec);
+        const ast = parseSpec(normalizeSpec(spec) as unknown as Spec);
         const { element, params } = await astToDOM(ast, { api });
         if (cancelled) {
           coordinator.clear();

@@ -463,7 +463,7 @@ table.data tbody tr:hover td {
 
 .two-col-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 330px;
   gap: 22px;
   align-items: start;
 }
@@ -498,9 +498,23 @@ table.data tbody tr:hover td {
 .agent-split,
 .dashboard-split {
   display: grid;
-  grid-template-columns: minmax(420px, 480px) minmax(0, 1fr);
+  grid-template-columns: minmax(520px, 46%) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.82); }
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: pulse-dot 1.2s ease-in-out infinite;
 }
 
 .chat-pane {
@@ -582,6 +596,8 @@ table.data tbody tr:hover td {
 }
 
 .side-pane {
+  min-width: 0;
+  overflow: hidden;
   padding-left: 18px;
   border-left: 1px solid var(--border);
 }
@@ -813,6 +829,22 @@ details summary {
   cursor: pointer;
   color: var(--ink-muted);
   font: 500 12px/1.4 var(--mono);
+}
+
+@keyframes progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.progress-indeterminate {
+  width: 30%;
+  height: 100%;
+  border-radius: 2px;
+  animation: progress-indeterminate 1.4s ease-in-out infinite;
 }
 
 @media (max-width: 960px) {

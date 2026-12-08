@@ -26,6 +26,7 @@ export function TracesView({
   onToggleRow,
   onClearSelection,
   onBulkAccept,
+  onBulkDismiss,
   onOpenTrace,
   onStartCompare,
 }: {
@@ -45,6 +46,7 @@ export function TracesView({
   onToggleRow: (id: string, checked: boolean) => void;
   onClearSelection: () => void;
   onBulkAccept: (traceIds: string[]) => void;
+  onBulkDismiss: (traceIds: string[]) => void;
   onOpenTrace: (id: string, focusTurn?: number) => void;
   onStartCompare: (left: string, right: string) => void;
 }) {
@@ -102,7 +104,14 @@ export function TracesView({
               className="btn btn-sm btn-primary"
               onClick={() => onBulkAccept(selectedRows)}
             >
-              Accept open codes ({selectedRows.length})
+              Accept ({selectedRows.length})
+            </button>
+            <button
+              className="btn btn-sm"
+              style={{ color: "var(--crimson)" }}
+              onClick={() => onBulkDismiss(selectedRows)}
+            >
+              Reject ({selectedRows.length})
             </button>
             {selectedRows.length === 2 && (
               <button

@@ -18,7 +18,9 @@ uv run --no-sync autopsy demo
 
 `tools/install.sh` installs `autopsy` and `quail-engine` from `fsdatalab/quail` `main` using Quail's prebuilt `_quail_native` Rust wheel. Run `./tools/install.sh --compile` (or `uv sync --extra dev`) instead to compile `_quail_native` from source with Rust.
 
-The demo downloads 60 graded traces (3 models across 20 shared tasks) from [`internlm/WildClawBench-Trajectories`](https://huggingface.co/datasets/internlm/WildClawBench-Trajectories) and opens the local web viewer at `http://127.0.0.1:8420`. Pass `--runs all --tasks 60` to download all 720 traces across all 12 models.
+The demo downloads 300 paired red-teaming and safety trajectories (150 tasks across Finance, Medical, Legal, Workflow, and CRM × Claude Opus 4.6 and Claude Sonnet 4.5) from [`AI-Secure/DTap-Bench-Agent-Trajectories`](https://huggingface.co/datasets/AI-Secure/DTap-Bench-Agent-Trajectories) and opens the local web viewer at `http://127.0.0.1:8420`. Pass `--source resolvebench` for customer-support trajectories (`Hubble42/ResolveBench`) or `--source wildclawbench` for coding/assistant trajectories (`internlm/WildClawBench-Trajectories`).
+
+Open coding runs leak-free over 6-turn sliding windows (`trace_windows`, stride 4, with Turn 1's user goal pinned and all outcome/grader labels withheld) using a fused 2-stage Quail `AI.IF` -> `AI.CLASSIFY` / `AI.MAP` pipeline.
 
 ## Views
 
@@ -50,17 +52,14 @@ Ask Claude Code to build Mosaic charts in the left column, then drag generated c
 
 `autopsy` runs trace browsing, margin notes, DataFusion SQL, and interactive charts locally on CPU. AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) require a Quail GPU. `autopsy` detects a local CUDA GPU (H100, B200, RTX PRO 6000, or L40S) automatically and opens an in-process `quail.Session`. Pass `--quail-endpoint` on a CPU laptop to connect a remote Quail GPU server.
 
-### Option 1: Modal H100 Worker
+### Option 1: Modal H100 Worker (One-Click in UI or CLI)
 
-Deploy the included Modal worker, which builds `fsdatalab/quail` from `main` and serves `qwen4-35b-a3b-fp8` over HTTPS:
+Click **Connect Quail GPU** in the top bar to provision a bearer token (`autopsy-gpu-token` Modal secret), deploy `modal_worker/app.py` on an H100 (`qwen4-35b-a3b-fp8`), save the connection to `~/.autopsy/quail_connection.json`, and verify the endpoint automatically. The worker scales down to zero after 15 minutes idle.
+
+Or deploy manually from the CLI:
 
 ```bash
 modal deploy modal_worker/app.py
-```
-
-Copy the printed Modal URL and pass the URL with your bearer token (`QUAIL_SERVER_TOKEN` from the `quail-service-token` Modal secret):
-
-```bash
 AUTOPSY_QUAIL_SERVER_TOKEN=<token> \
   uv run --no-sync autopsy demo --quail-endpoint https://<workspace>--autopsy-gpu-quailworker-web.modal.run
 ```

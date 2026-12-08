@@ -71,36 +71,87 @@ export function AxialCodesView({
     }
   };
 
+  const handleDeleteOne = async (id: string, name: string) => {
+    setBusy(true);
+    try {
+      await api.deleteAxialCode(dataset, id);
+      setSelected((prev) => prev.filter((x) => x !== id));
+      setBanner(`Deleted axial code "${name}".`);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (items.length === 0) return;
+    if (!window.confirm(`Clear all ${items.length} axial codes and their trace tags in "${dataset}"?`)) return;
+    setBusy(true);
+    try {
+      const res = await api.clearAxialCodes(dataset);
+      setSelected([]);
+      setBanner(`Cleared ${res.deleted_axial_codes} axial codes and ${res.deleted_links} trace tags.`);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const activeCount = items.filter((i) => i.status === "active").length;
   const uniqueTaggedTraces = new Set(items.filter((i) => i.status === "active").flatMap((i) => i.trace_ids)).size;
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          flexWrap: "wrap",
+          marginBottom: 14,
+        }}
+      >
         <span className="mono muted" style={{ fontSize: 12.5 }}>
           <strong style={{ color: "var(--ink-em)" }}>{activeCount} active axial codes</strong> ·{" "}
           {uniqueTaggedTraces} / {totalTraces} traces tagged
         </span>
-        <div style={{ flex: 1 }} />
-        <button
-          className="btn btn-sm"
-          disabled={busy}
-          title="Reads your current open codes and suggests higher-level axial failure groups"
-          onClick={handlePropose}
-        >
-          Group open codes into axial codes
-        </button>
-        <button className="btn btn-sm" disabled={busy || selected.length < 2} onClick={handleMerge}>
-          Merge selected ({selected.length})
-        </button>
-        <button
-          className="btn btn-sm btn-primary"
-          disabled={busy}
-          title="Runs Quail over every trace using the active axial code definitions below"
-          onClick={handleTagAll}
-        >
-          Tag all {totalTraces} traces with active axial codes
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            className={items.length === 0 ? "btn btn-sm btn-primary" : "btn btn-sm"}
+            disabled={busy}
+            title="Reads your current open codes and suggests higher-level axial failure groups"
+            onClick={handlePropose}
+          >
+            Group open codes
+          </button>
+          <button className="btn btn-sm" disabled={busy || selected.length < 2} onClick={handleMerge}>
+            Merge ({selected.length})
+          </button>
+          <button
+            className={activeCount > 0 ? "btn btn-sm btn-primary" : "btn btn-sm"}
+            disabled={busy || activeCount === 0}
+            title={
+              activeCount === 0
+                ? "Group and accept at least one axial code before tagging traces"
+                : "Runs Quail over every trace using the active axial code definitions below"
+            }
+            onClick={handleTagAll}
+          >
+            Tag all {totalTraces} traces
+          </button>
+          {items.length > 0 && (
+            <button
+              className="btn btn-sm btn-ghost"
+              disabled={busy}
+              style={{ color: "var(--crimson)" }}
+              title="Delete all axial codes and trace tags for this dataset"
+              onClick={() => void handleClearAll()}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
       </div>
 
       {banner && (
@@ -121,6 +172,14 @@ export function AxialCodesView({
           </tr>
         </thead>
         <tbody>
+          {items.length === 0 && (
+            <tr>
+              <td colSpan={6} className="muted" style={{ padding: "18px 14px", fontSize: 13 }}>
+                No axial codes yet. Click <strong>Group open codes</strong> to cluster your open codes into
+                candidate failure themes, accept or merge them, then tag all traces.
+              </td>
+            </tr>
+          )}
           {items.map((item) => (
             <tr key={item.axial_code_id}>
               <td>
@@ -155,12 +214,21 @@ export function AxialCodesView({
                   <span className="chip active chip-static">active</span>
                 )}
               </td>
-              <td style={{ textAlign: "right" }}>
+              <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                 <button
                   className="btn btn-sm btn-ghost mono"
                   onClick={() => onJumpToAxialFilter(item.slug)}
                 >
                   {item.trace_count} &rarr;
+                </button>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  disabled={busy}
+                  title={`Delete "${item.name}"`}
+                  style={{ marginLeft: 4, color: "var(--ink-soft)" }}
+                  onClick={() => void handleDeleteOne(item.axial_code_id, item.name)}
+                >
+                  &times;
                 </button>
               </td>
             </tr>

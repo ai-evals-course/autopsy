@@ -79,11 +79,19 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
 
     trace_id = str(row.get("trace_id") or "")
     src = row_lookup.get(trace_id) or {}
-    default_turn = max(1, int(src.get("turn_count") or 1) - 1) if src else 0
+    start_turn = int(row.get("start_turn") or 0)
+    end_turn = int(row.get("end_turn") or 0)
+    default_turn = start_turn if start_turn > 0 else (max(1, int(src.get("turn_count") or 1) - 1) if src else 0)
 
     known_code = (row.get("known_code") or "").strip()
     open_code_text = (row.get("open_code") or "").strip()
     evidence_quote = (row.get("evidence_quote") or "").strip()
+
+    def _clamp_window_turn(t_val: int) -> int:
+        if start_turn > 0 and end_turn >= start_turn:
+            if t_val < start_turn or t_val > end_turn:
+                return start_turn
+        return t_val
 
     if known_code.lower() == "no_issue":
         return {
@@ -97,9 +105,9 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
 
     if known_code and known_code.lower() != "other_new_issue":
         slug = re.sub(r"[^a-z0-9_]+", "_", known_code.lower()).strip("_")
-        turn = default_turn
-        if evidence_quote and src.get("outcome_text"):
-            turn = _locate_quote_turn(src.get("outcome_text", ""), evidence_quote, default_turn)
+        turn = _clamp_window_turn(default_turn)
+        if evidence_quote and src.get("behavior_text"):
+            turn = _clamp_window_turn(_locate_quote_turn(src.get("behavior_text", ""), evidence_quote, default_turn))
         return {
             "trace_id": trace_id,
             "state": "coded",
@@ -124,7 +132,7 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
         "state": "coded",
         "raw_code": slug,
         "explanation": explanation or open_code_text,
-        "evidence_turn": turn,
+        "evidence_turn": _clamp_window_turn(turn),
         "evidence_quote": evidence_quote,
     }
 
@@ -264,6 +272,22 @@ class QuailFlightClient:
         return json.loads(self._act("report", query_id)).get("regions", [])
 
 
+def _table_id_col(tbl: pa.Table) -> str | None:
+    if "window_id" in tbl.column_names:
+        return "window_id"
+    if "trace_id" in tbl.column_names:
+        return "trace_id"
+    return None
+
+
+def _strip_table_prefixes(row: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in row.items():
+        short = k.rsplit(".", 1)[-1] if "." in k else k
+        out[short if short not in out else k] = v
+    return out
+
+
 class QuailExecutor:
     """Dispatches AI-SQL queries to Quail (local GPU Session, Arrow Flight gRPC, or Modal HTTPS).
 
@@ -334,7 +358,10 @@ class QuailExecutor:
     def explain(self, sql: str, tables: dict[str, pa.Table]) -> ExplainSummary:
         """Zero-GPU cost and plan preview via Quail's real Rust/DataFusion planner."""
         total_rows = sum(tbl.num_rows for tbl in tables.values())
-        if "failed_traces" in tables:
+        if "trace_windows" in tables:
+            target_tbl = tables["trace_windows"]
+            text_col = "window_text"
+        elif "failed_traces" in tables:
             target_tbl = tables["failed_traces"]
             text_col = "outcome_text"
         elif "coding_windows" in tables:
@@ -363,7 +390,7 @@ class QuailExecutor:
             client = QuailFlightClient(self.settings.quail_endpoint or "", token=self._token())
             try:
                 for name, tbl in tables.items():
-                    id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                    id_col = _table_id_col(tbl)
                     client.upload_table(name, tbl, id_col=id_col)
                 plan_text = client.explain(sql)
                 return ExplainSummary(
@@ -387,14 +414,15 @@ class QuailExecutor:
                 "device": self.settings.quail_device,
                 "tables": {
                     name: {
-                        "id_col": "trace_id" if "trace_id" in tbl.column_names else None,
+                        "id_col": _table_id_col(tbl),
                         "ipc_b64": _table_to_ipc_b64(tbl),
                     }
                     for name, tbl in tables.items()
                 },
             }
             resp = httpx.post(f"{ep}/v1/explain", json=payload, headers=self._http_headers(), timeout=60)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Quail explain HTTP {resp.status_code}: {resp.text[:500]}")
             data = resp.json()
             return ExplainSummary(
                 plan_text=data.get("plan_text", ""),
@@ -414,7 +442,7 @@ class QuailExecutor:
             cfg = quail.EngineConfig(model=self.settings.quail_model, device=self.settings.quail_device)
             with quail.Session(config=cfg) as session:
                 for name, tbl in tables.items():
-                    id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                    id_col = _table_id_col(tbl)
                     session.register(name, tbl, id_col=id_col)
                 plan_text = str(session.sql(sql).explain())
             return ExplainSummary(
@@ -462,19 +490,20 @@ class QuailExecutor:
         task_kind: str,
         ctx: dict[str, Any],
     ) -> list[dict[str, Any]]:
+        cleaned = [_strip_table_prefixes(r) for r in raw_rows]
         if task_kind == "open_code":
             lookup = {r["trace_id"]: r for r in ctx.get("rows", []) if "trace_id" in r}
-            return [normalize_open_code_row(r, lookup) for r in raw_rows]
+            return [normalize_open_code_row(r, lookup) for r in cleaned]
         if task_kind == "axial_apply":
             lookup = {r["trace_id"]: r for r in ctx.get("rows", []) if "trace_id" in r}
             axial_codes = ctx.get("axial_codes", [])
-            return [normalize_axial_apply_row(r, axial_codes, lookup) for r in raw_rows]
+            return [normalize_axial_apply_row(r, axial_codes, lookup) for r in cleaned]
         if task_kind == "divergence":
             pair_lookup = {
                 (p["left"]["trace_id"], p["right"]["trace_id"]): p for p in ctx.get("pairs", [])
             }
-            return [normalize_divergence_row(r, pair_lookup) for r in raw_rows]
-        return raw_rows
+            return [normalize_divergence_row(r, pair_lookup) for r in cleaned]
+        return cleaned
 
     async def execute_stream(
         self,
@@ -498,7 +527,7 @@ class QuailExecutor:
             self._active_flight_clients[query_id] = client
             try:
                 for name, tbl in tables.items():
-                    id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                    id_col = _table_id_col(tbl)
                     await asyncio.to_thread(client.upload_table, name, tbl, id_col)
 
                 status = await asyncio.to_thread(client.submit, sql, query_id=query_id)
@@ -557,7 +586,7 @@ class QuailExecutor:
                 "device": self.settings.quail_device,
                 "tables": {
                     name: {
-                        "id_col": "trace_id" if "trace_id" in tbl.column_names else None,
+                        "id_col": _table_id_col(tbl),
                         "ipc_b64": _table_to_ipc_b64(tbl),
                     }
                     for name, tbl in tables.items()
@@ -594,9 +623,14 @@ class QuailExecutor:
 
         # ── Mode 3: Real in-process Quail Session on local CUDA GPU ──
         if self.backend_mode == "quail-local":
+            import _quail_native
+            from quail.catalog import Catalog
+
             session = self._get_local_session()
+            session.catalog = Catalog()
+            session.datafusion = _quail_native.DataFusionContext()
             for name, tbl in tables.items():
-                id_col = "trace_id" if "trace_id" in tbl.column_names else None
+                id_col = _table_id_col(tbl) or ""
                 await asyncio.to_thread(session.register, name, tbl, id_col=id_col)
             query = await asyncio.to_thread(session.sql, sql)
             reader = await asyncio.to_thread(query.execute_stream, batch_rows=batch_rows)
