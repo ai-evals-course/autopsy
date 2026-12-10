@@ -70,16 +70,16 @@ def import_cmd(
 
 @app.command()
 def demo(
-    dataset: str = typer.Option("dtap", help="Demo dataset slug"),
+    dataset: str = typer.Option("tau2bench", help="Demo dataset slug"),
     source: str = typer.Option(
-        "dtap",
-        help="Demo source: 'dtap' (DTap-Bench red-teaming & safety), 'resolvebench', or 'wildclawbench'",
+        "tau2bench",
+        help="Demo source: 'tau2bench' (τ²-bench Airline/Retail/Telecom), 'taubench' (τ-bench v1), 'dtap', 'resolvebench', or 'wildclawbench'",
     ),
     runs: str = typer.Option(
-        "claude-opus-4-6,claude-sonnet-4-5",
+        "gpt-5,claude-4.5-sonnet-thinking-off,gemini-2.5-pro-thinking-on",
         help="Comma-separated models/runs (or 'all')",
     ),
-    tasks: int = typer.Option(100, help="Number of shared tasks per model"),
+    tasks: int = typer.Option(0, help="Max tasks per domain (0 = all shared tasks)"),
     offline_synthetic: bool = typer.Option(False, help="Seed offline synthetic traces instead of downloading from HF"),
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8420, help="Bind port"),
@@ -92,7 +92,7 @@ def demo(
     device: str = typer.Option("h100-sxm", help="Quail GPU device"),
     seed_only: bool = typer.Option(False, help="Import demo data and exit without starting server"),
 ) -> None:
-    """Load real multi-domain red-teaming trajectories (DTap-Bench) and launch autopsy."""
+    """Load real multi-domain customer-service agent trajectories (τ²-bench) and launch autopsy."""
     cfg = get_settings()
     if storage:
         cfg.storage_uri = storage
@@ -102,16 +102,46 @@ def demo(
     cfg.quail_device = device
     reg = StoreRegistry(cfg.storage_uri)
     ds = reg.create_dataset(dataset)
+    src = source.strip().lower()
     if offline_synthetic:
         res = asyncio.run(seed_demo_dataset(ds))
         console.print(f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
-    elif source.strip().lower() == "dtap":
+    elif src in ("tau2bench", "tau2-bench", "tau2", "taubench", "tau-bench", "tau"):
+        from autopsy.taubench import DEFAULT_MODELS, MODEL_DISPLAY_NAMES, import_taubench
+
+        bench = "tau-bench" if src in ("taubench", "tau-bench", "tau") else "tau2-bench"
+        chosen_models = (
+            list(MODEL_DISPLAY_NAMES.keys())
+            if runs.strip().lower() == "all"
+            else ([r.strip() for r in runs.split(",") if r.strip()] if runs.strip() else DEFAULT_MODELS)
+        )
+        console.print(
+            f"Downloading real multi-turn agent trajectories from [bold]AgentSuite/{bench}-trajectories[/bold] "
+            f"({len(chosen_models)} models: {', '.join(chosen_models)})…"
+        )
+        res = asyncio.run(
+            import_taubench(
+                ds,
+                models=chosen_models,
+                benchmark=bench,
+                max_tasks_per_domain=tasks if tasks > 0 else None,
+            )
+        )
+        console.print(
+            f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces "
+            f"({res['shared_tasks']} shared tasks), {res['imported_spans']} spans "
+            f"(skipped {res['skipped_duplicates']} duplicates)."
+        )
+    elif src == "dtap":
         from autopsy.dtap import DEFAULT_MODELS, MODEL_DISPLAY_NAMES, import_dtap
 
         chosen_models = (
             list(MODEL_DISPLAY_NAMES.keys())
             if runs.strip().lower() == "all"
-            else ([r.strip() for r in runs.split(",") if r.strip()] if "claude-" in runs or "gemini-" in runs else DEFAULT_MODELS)
+            else (
+                [r.strip() for r in runs.split(",") if r.strip() in MODEL_DISPLAY_NAMES]
+                or DEFAULT_MODELS
+            )
         )
         console.print(
             f"Downloading real red-teaming & safety trajectories from [bold]AI-Secure/DTap-Bench-Agent-Trajectories[/bold] "
@@ -122,7 +152,7 @@ def demo(
             f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
             f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
         )
-    elif source.strip().lower() == "wildclawbench":
+    elif src == "wildclawbench":
         from autopsy.wildclaw import AVAILABLE_RUNS, DEFAULT_RUNS, import_wildclawbench
 
         chosen = (
@@ -130,11 +160,12 @@ def demo(
             if runs.strip().lower() == "all"
             else ([r.strip() for r in runs.split(",") if r.strip()] if "openclaw-" in runs else DEFAULT_RUNS)
         )
+        max_t = tasks if tasks > 0 else 100
         console.print(
             f"Downloading real trajectories from [bold]internlm/WildClawBench-Trajectories[/bold] "
-            f"({len(chosen)} models × {tasks} tasks)…"
+            f"({len(chosen)} models × {max_t} tasks)…"
         )
-        res = asyncio.run(import_wildclawbench(ds, runs=chosen, max_tasks_per_run=tasks))
+        res = asyncio.run(import_wildclawbench(ds, runs=chosen, max_tasks_per_run=max_t))
         console.print(
             f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
             f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
@@ -145,13 +176,14 @@ def demo(
         chosen_models = (
             list(MODEL_DISPLAY_NAMES.keys())
             if runs.strip().lower() == "all"
-            else [r.strip() for r in runs.split(",") if r.strip()]
+            else ([r.strip() for r in runs.split(",") if r.strip() in MODEL_DISPLAY_NAMES] or list(MODEL_DISPLAY_NAMES.keys()))
         )
+        max_t = tasks if tasks > 0 else 100
         console.print(
             f"Downloading real customer-support trajectories from [bold]Hubble42/ResolveBench[/bold] "
-            f"({len(chosen_models)} models × {tasks} tasks)…"
+            f"({len(chosen_models)} models × {max_t} tasks)…"
         )
-        res = asyncio.run(import_resolvebench(ds, models=chosen_models, trials=[1], max_tasks=tasks))
+        res = asyncio.run(import_resolvebench(ds, models=chosen_models, trials=[1], max_tasks=max_t))
         console.print(
             f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
             f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."

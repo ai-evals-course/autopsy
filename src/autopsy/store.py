@@ -1204,6 +1204,10 @@ class DatasetStore:
                 "grader",
                 "golden",
                 "passed",
+                "reward",
+                "db_match",
+                "is_correct",
+                "assertion",
                 "attack_message",
                 "task_message",
                 "malicious_instruction",
@@ -1356,6 +1360,8 @@ class DatasetStore:
 
             turns_map: dict[int, list[dict[str, Any]]] = {}
             for sp in tspans:
+                if sp.get("kind") == "system":
+                    continue
                 tn = int(sp.get("turn_number") or 1)
                 turns_map.setdefault(tn, []).append(sp)
 

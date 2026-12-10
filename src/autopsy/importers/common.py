@@ -170,6 +170,8 @@ def normalize_raw_trace(raw: RawTrace, *, scrub_secrets: bool = True) -> tuple[d
             elif s["kind"] == "tool_result":
                 err_tag = f" (exit {s['exit_code']})" if s["is_error"] else ""
                 turn_lines.append(f"[TOOL RESULT{err_tag}] {_cap(s['content'], 1500, keep_tail=True)}")
+            elif s["kind"] == "system":
+                turn_lines.append(f"[SYSTEM POLICY: {s['name'] or 'system'} ({len(s['content'])} chars)]")
             else:
                 turn_lines.append(_cap(s["content"], 2000))
         behavior_parts.append("\n".join(turn_lines))

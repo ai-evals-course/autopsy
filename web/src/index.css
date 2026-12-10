@@ -225,17 +225,16 @@ a:hover {
 .nb-row {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
-  gap: 18px;
+  gap: 16px;
   align-items: start;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 5px 0;
 }
 
 .nb-gutter {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 2px;
+  padding-top: 8px;
 }
 
 .nb-add-btn {
@@ -295,23 +294,23 @@ a:hover {
 
 .nb-cell {
   min-width: 0;
-  padding: 4px 12px;
-  border-left: 2px solid transparent;
-  border-radius: 0 5px 5px 0;
-  transition: border-color 120ms, background 120ms;
+  border-radius: 6px;
+  transition: box-shadow 120ms;
 }
 
-.nb-row:hover .nb-cell {
-  border-left-color: var(--border-strong);
+.nb-row:hover .nb-cell .turn-block {
+  border-color: var(--border-strong);
 }
 
-.nb-cell.is-evidence {
-  border-left-color: var(--plum);
+.nb-cell.is-evidence .turn-block {
+  border-color: var(--plum);
+  border-left: 3px solid var(--plum);
   background: #fbf7fa;
 }
 
-.nb-cell.is-highlighted {
-  border-left-color: var(--teal);
+.nb-cell.is-highlighted .turn-block {
+  border-color: var(--teal);
+  border-left: 3px solid var(--teal);
   background: var(--teal-soft);
 }
 
@@ -603,31 +602,84 @@ table.data tbody tr:hover td {
 }
 
 .turn-block {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  transition: border-color 120ms, background 120ms;
+}
+
+.compare-grid .turn-block {
+  margin-bottom: 10px;
+}
+
+.turn-block.role-user {
+  background: var(--subtle);
+  border-color: var(--border);
+  color: var(--ink-muted);
+}
+
+.turn-block.role-assistant {
+  background: var(--surface);
+  border-color: #d6e6ee;
+  border-left: 3px solid var(--teal);
+}
+
+.turn-block.role-tool-only {
+  background: #fbfdfe;
+}
+
+.turn-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font: 600 10.5px/1.55 var(--mono);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.role-pill-user {
+  background: #eceaea;
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+}
+
+.role-pill-agent {
+  background: var(--teal-soft);
+  color: var(--teal);
+  border: 1px solid #c3dfe9;
+}
+
+.turn-num {
+  font-size: 11px;
+  color: var(--ink-soft);
 }
 
 .turn-block.evidence {
-  padding: 12px 14px;
+  border-color: var(--plum);
   border-left: 3px solid var(--plum);
   background: var(--plum-soft);
-  border-radius: 0 5px 5px 0;
-  border-bottom: 1px solid var(--border);
 }
 
 .turn-block.divergence-start {
-  padding: 12px 14px;
+  border-color: var(--crimson);
   border-left: 3px solid var(--crimson);
   background: var(--crimson-soft);
-  border-radius: 0 5px 5px 0;
-  border-bottom: 1px solid var(--border);
 }
 
 .turn-block.highlighted {
-  padding: 12px 14px;
+  border-color: var(--teal);
   border-left: 3px solid var(--teal);
   background: var(--teal-soft);
-  border-radius: 0 5px 5px 0;
 }
 
 .turn-block.shared {
@@ -642,6 +694,10 @@ table.data tbody tr:hover td {
   font: 12px/1.5 var(--mono);
 }
 
+.tool-box.tool-result-box {
+  margin-top: 5px;
+}
+
 .tool-head {
   padding: 5px 10px;
   background: var(--subtle);
@@ -649,6 +705,10 @@ table.data tbody tr:hover td {
   display: flex;
   justify-content: space-between;
   gap: 10px;
+}
+
+.tool-head:last-child {
+  border-bottom: 0;
 }
 
 .tool-head.err {
@@ -662,6 +722,8 @@ table.data tbody tr:hover td {
   background: var(--surface);
   white-space: pre-wrap;
   overflow-x: auto;
+  max-height: 260px;
+  overflow-y: auto;
   margin: 0;
 }
 

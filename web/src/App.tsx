@@ -13,7 +13,7 @@ type Tab = "traces" | "axial-codes" | "dashboard";
 
 export default function App() {
   const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
-  const [dataset, setDataset] = useState<string>("dtap");
+  const [dataset, setDataset] = useState<string>("tau2bench");
   const [tab, setTab] = useState<Tab>("traces");
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
   const [focusTurn, setFocusTurn] = useState<number | null>(null);
@@ -422,7 +422,7 @@ export default function App() {
             setComparePair(null);
           }}
         >
-          {datasets.length === 0 && <option value="dtap">dtap</option>}
+          {datasets.length === 0 && <option value="tau2bench">tau2bench</option>}
           {datasets.map((d) => (
             <option key={d.slug} value={d.slug}>
               {d.slug} ({d.trace_count})

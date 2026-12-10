@@ -1,12 +1,12 @@
 # autopsy
 
-`autopsy` is a command-line tool and local web viewer for finding failure patterns in LLM and agent traces. You import recorded traces (multi-turn execution logs) into a local [LanceDB](https://lancedb.com) database, read failed runs, and write margin notes on specific turns. `autopsy` compiles your notes into [Quail](https://github.com/fsdatalab/quail) AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) to label every remaining trace with open codes (free-form failure labels) and axial codes (reusable failure categories). You also inspect and query the same database from Claude Code through the included plugin.
+`autopsy` finds failure patterns in LLM and agent traces (recorded multi-turn runs). You load traces into a local [LanceDB](https://lancedb.com) database, read failed traces in a web viewer, and write notes on individual turns. `autopsy` turns your notes into [Quail](https://github.com/fsdatalab/quail) AI-SQL queries (SQL queries calling an LLM on table rows). Quail labels every remaining trace with open codes (short labels for single failures) and groups open codes into axial codes (named failure categories).
 
 ![Traces table with turn sparklines, open codes, and axial code filters](assets/traces.png)
 
 ## Quickstart
 
-Install Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+, then clone the repository and start the demo:
+You need Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+. Clone the repository, install dependencies, build the web viewer, and run the demo:
 
 ```bash
 git clone https://github.com/ai-evals-course/autopsy.git
@@ -16,101 +16,83 @@ cd web && npm install && npm run build && cd ..
 uv run --no-sync autopsy demo
 ```
 
-`tools/install.sh` installs `autopsy` and `quail-engine` from `fsdatalab/quail` `main` using Quail's prebuilt `_quail_native` Rust wheel. Run `./tools/install.sh --compile` (or `uv sync --extra dev`) instead to compile `_quail_native` from source with Rust.
+`autopsy demo` downloads 834 paired traces from [`AgentSuite/tau2-bench-trajectories`](https://huggingface.co/datasets/AgentSuite/tau2-bench-trajectories) (278 Airline, Retail, and Telecom tasks across GPT-5, Claude 4.5 Sonnet, and Gemini 2.5 Pro). Pass `--source dtap`, `--source resolvebench`, or `--source wildclawbench` to load a different public benchmark. The demo opens the web viewer at `http://127.0.0.1:8420`.
 
-The demo downloads 300 paired red-teaming and safety trajectories (150 tasks across Finance, Medical, Legal, Workflow, and CRM × Claude Opus 4.6 and Claude Sonnet 4.5) from [`AI-Secure/DTap-Bench-Agent-Trajectories`](https://huggingface.co/datasets/AI-Secure/DTap-Bench-Agent-Trajectories) and opens the local web viewer at `http://127.0.0.1:8420`. Pass `--source resolvebench` for customer-support trajectories (`Hubble42/ResolveBench`) or `--source wildclawbench` for coding/assistant trajectories (`internlm/WildClawBench-Trajectories`).
+`tools/install.sh` installs a prebuilt Rust wheel for Quail. Run `./tools/install.sh --compile` to build Quail from source.
 
-Open coding runs leak-free over 6-turn sliding windows (`trace_windows`, stride 4, with Turn 1's user goal pinned and all outcome/grader labels withheld) using a fused 2-stage Quail `AI.IF` -> `AI.CLASSIFY` / `AI.MAP` pipeline.
+## Workflow
 
-## Views
+1. **Read traces and write notes.** Open any failed trace in the web viewer to inspect turns, tool calls, and exit codes. Click `+ Note` beside a turn to record a failure you spot.
 
-### Trace Reader and Margin Notes
+![Trace reader with turn-aligned notes and open code](assets/trace-reader.png)
 
-Open any trace to read sequential turns (`1..N`), collapsible thinking blocks, tool calls, and exit codes. Click `+ Note` in the left margin beside any turn to add analyst notes and review Quail open-code findings in place.
+2. **Compare paired traces.** Select two traces from the same task to inspect shared opening turns side by side. The compare view highlights the first turn where the two models diverge.
 
-![Trace reader with turn-aligned margin notes and open-code finding](assets/trace-reader.png)
+![Side-by-side compare view showing shared turns and the first divergent turn](assets/compare.png)
 
-### Side-by-Side Trace Compare
+3. **Run open coding and axial coding.** `autopsy` compiles your notes into Quail `AI.IF`, `AI.CLASSIFY`, and `AI.MAP` queries over 6-turn windows and hides grader labels from the LLM. Review the generated open codes, group open codes into axial codes, and filter traces by axial code, model, or turn count.
 
-Select two traces from the same task to inspect shared opening turns and pinpoint the first divergent turn side by side.
+![Axial codes table and cross-filtered charts](assets/axial-codes.png)
 
-![Side-by-side comparison showing dimmed shared turns and the first divergent turn](assets/compare.png)
+4. **Build charts with Claude Code.** Ask Claude Code to create interactive [Mosaic](https://idl.uw.edu/mosaic/) charts in the **Dashboard** tab. Drag chart cards onto the dashboard to pin and reorder charts.
 
-### Axial Codes and Interactive Cross-Filtered Charts
+![Dashboard tab with agent chat and pinned Mosaic charts](assets/dashboard.png)
 
-Group open codes into named axial codes with plain-English definitions, apply active axial codes across all traces with Quail `AI.IF`, and cross-filter by axial code, model, and turn count.
+## Import Your Own Traces
 
-![Axial codes table and interactive cross-filtered breakdown charts](assets/axial-codes.png)
+`autopsy` imports files, folders, and `.zip` archives from Claude Code (`~/.claude/projects/`), Codex CLI (`~/.codex/sessions/`), Cursor (`~/.cursor/`), OpenTelemetry (OTLP JSON), Langfuse, Braintrust, and generic JSONL. Upload files with **Upload traces** in the web viewer, or import files from the command line:
 
-### Unified Dashboard and Agent
+```bash
+uv run --no-sync autopsy import ~/.claude/projects/my-project/ --dataset my-traces
+uv run --no-sync autopsy serve
+```
 
-Ask Claude Code to build Mosaic charts in the left column, then drag generated chart cards onto the dashboard dropzone on the right to pin and reorder them.
+## Connect a Quail GPU
 
-![Unified Dashboard and Agent tab with draggable Mosaic chart cards](assets/dashboard.png)
+Trace browsing, notes, SQL queries, and charts run locally on CPU. Quail AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) require a CUDA GPU (H100, B200, RTX PRO 6000, or L40S). `autopsy` detects a local GPU automatically or connects to a remote GPU worker through `--quail-endpoint`.
 
-## Run Quail on a GPU
+### Modal H100 Worker
 
-`autopsy` runs trace browsing, margin notes, DataFusion SQL, and interactive charts locally on CPU. AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) require a Quail GPU. `autopsy` detects a local CUDA GPU (H100, B200, RTX PRO 6000, or L40S) automatically and opens an in-process `quail.Session`. Pass `--quail-endpoint` on a CPU laptop to connect a remote Quail GPU server.
-
-### Option 1: Modal H100 Worker (One-Click in UI or CLI)
-
-Click **Connect Quail GPU** in the top bar to provision a bearer token (`autopsy-gpu-token` Modal secret), deploy `modal_worker/app.py` on an H100 (`qwen4-35b-a3b-fp8`), save the connection to `~/.autopsy/quail_connection.json`, and verify the endpoint automatically. The worker scales down to zero after 15 minutes idle.
-
-Or deploy manually from the CLI:
+Click **Connect Quail GPU** in the web viewer to deploy `modal_worker/app.py` on a Modal H100 (`qwen4-35b-a3b-fp8`). The GPU worker scales to zero after 15 minutes of idle time. Deploy the GPU worker from the command line instead:
 
 ```bash
 modal deploy modal_worker/app.py
 AUTOPSY_QUAIL_SERVER_TOKEN=<token> \
-  uv run --no-sync autopsy demo --quail-endpoint https://<workspace>--autopsy-gpu-quailworker-web.modal.run
+  uv run --no-sync autopsy serve --quail-endpoint https://<workspace>--autopsy-gpu-quailworker-web.modal.run
 ```
 
-### Option 2: Self-Hosted GPU Machine
+### Self-Hosted GPU Machine
 
-Build `quail-server` from `fsdatalab/quail` `main` on your GPU machine:
+Install and start `quail-server` from [`fsdatalab/quail`](https://github.com/fsdatalab/quail) on your GPU machine:
 
 ```bash
 git clone https://github.com/fsdatalab/quail.git
-cd quail
-tools/build.sh
+cd quail && tools/build.sh
 uv run --no-sync quail-server --model qwen4-35b-a3b-fp8 --device h100-sxm --listen 127.0.0.1:50051
 ```
 
-Forward port `50051` to your laptop over SSH or Tailscale, then point `autopsy` at the gRPC Arrow Flight endpoint:
+Forward port `50051` to your laptop over SSH or Tailscale. Point `autopsy` at the forwarded port:
 
 ```bash
-uv run --no-sync autopsy demo --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a3b-fp8
+uv run --no-sync autopsy serve --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a3b-fp8
 ```
 
-## Import Local Traces
+## Use the Claude Code Plugin
 
-`autopsy` imports single files, folders, and `.zip` archives from Claude Code (`~/.claude/projects/`), Codex CLI (`~/.codex/sessions/`), Cursor (`~/.cursor/`), Antigravity, OpenClaw / WildClawBench, OpenTelemetry (OTLP JSON), Langfuse, Braintrust, and generic JSONL. Upload traces through the **Upload traces** button in the local web viewer or import traces from the command line:
-
-```bash
-uv run --no-sync autopsy import ~/.claude/projects/my-project/ --dataset claude-dev
-uv run --no-sync autopsy serve
-```
-
-## Claude Code Plugin
-
-Launch Claude Code with the repository directory to load the `autopsy` MCP server (`autopsy-mcp`), slash commands (`/ea:import`, `/ea:code`, `/ea:axial`, `/ea:query`), skills (`error-analysis`, `quail-sql-traces`), and an opt-in `SessionEnd` hook (`hooks/session-capture.json`):
+Launch Claude Code with the repository path to load the `autopsy` MCP server (Model Context Protocol server), slash commands (`/ea:import`, `/ea:code`, `/ea:axial`, `/ea:query`), and skills (`error-analysis`, `quail-sql-traces`):
 
 ```bash
 claude --plugin-dir /path/to/autopsy
 ```
 
-Claude Code shares the same LanceDB store and pushes live charts or trace views into any open local web viewer tab.
+Claude Code shares the local LanceDB database and pushes live charts or trace views into any open web viewer tab.
 
-## Exportable URLs
+## Export Data
 
-Every view exposes `.json`, `.csv`, `.jsonl`, and `.parquet` endpoints:
+Every dataset view exposes `.json`, `.csv`, `.jsonl`, and `.parquet` URLs (inspired by [Datasette](https://datasette.io)):
 
 - `/d.json` — datasets
-- `/d/{dataset}/traces.json?outcome=fail&axial_code=masked_test_failure`
+- `/d/{dataset}/traces.json?outcome=fail` — filtered traces
 - `/d/{dataset}/traces/{trace_id}.json` — turns, spans, notes, open code, and axial codes
-- `/d/{dataset}/compare/{left_id}/{right_id}.json` — structural alignment and Quail `AI.MAP` divergence
+- `/d/{dataset}/compare/{left_id}/{right_id}.json` — paired trace diff
 - `/d/{dataset}/axial-codes.json`, `/d/{dataset}/open-codes.json`, `/d/{dataset}/charts.json`, `/d/{dataset}/sql.json?sql=...`
-
-## Credits
-
-- Simon Willison's [Datasette](https://datasette.io), [`datasette-agent`](https://github.com/datasette/datasette-agent), and [`datasette-charts`](https://charts.datasette.io/docs/) inspired the exportable URLs, inline filter bars, inspectable SQL charts, and split chat-and-panel layout.
-- UW IDL's [Mosaic](https://idl.uw.edu/mosaic/) (`@uwdata/mosaic-core`, `@uwdata/vgplot`, `@uwdata/mosaic-spec`) compiles bar selections and range brushes directly to Arrow IPC SQL queries over LanceDB tables.
