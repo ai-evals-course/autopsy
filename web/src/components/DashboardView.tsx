@@ -25,11 +25,16 @@ export interface SqlProgressEvent {
   sample_rows?: Array<Record<string, unknown>>;
 }
 
+interface ToolCall {
+  name: string;
+  sql?: string;
+}
+
 interface ChatMsg {
   id: string;
   role: "user" | "assistant";
   text: string;
-  tools?: string[];
+  tools?: ToolCall[];
   status?: string;
   streaming?: boolean;
 }
@@ -42,6 +47,7 @@ export function DashboardView({
   currentUrl,
   draftCharts,
   onDismissDraft,
+  onPreviewChart,
   sqlProgress,
   onDismissSqlProgress,
 }: {
@@ -49,6 +55,7 @@ export function DashboardView({
   currentUrl: string;
   draftCharts: DraftChart[];
   onDismissDraft: (id: string) => void;
+  onPreviewChart?: (chart: Omit<DraftChart, "id">) => void;
   sqlProgress?: SqlProgressEvent | null;
   onDismissSqlProgress?: () => void;
 }) {
@@ -67,6 +74,22 @@ export function DashboardView({
   const abortRef = useRef<AbortController | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const sqlStartRef = useRef<{ qid: string; startedAt: number } | null>(null);
+  const [showSql, setShowSql] = useState(false);
+  const lastSqlEventRef = useRef(Date.now());
+  const [sqlSilentFor, setSqlSilentFor] = useState(0);
+  const sqlRunning = sqlProgress?.status === "running" || sqlProgress?.status === "streaming";
+  const sqlStalled = sqlRunning && sqlSilentFor > 30;
+
+  useEffect(() => {
+    lastSqlEventRef.current = Date.now();
+    setSqlSilentFor(0);
+  }, [sqlProgress]);
+
+  useEffect(() => {
+    if (!sqlRunning) return;
+    const id = window.setInterval(() => setSqlSilentFor((Date.now() - lastSqlEventRef.current) / 1000), 1000);
+    return () => window.clearInterval(id);
+  }, [sqlRunning]);
 
   useEffect(() => {
     if (!sqlProgress || (sqlProgress.status !== "running" && sqlProgress.status !== "streaming")) {
@@ -110,6 +133,7 @@ export function DashboardView({
     abortRef.current?.abort();
     abortRef.current = null;
     setSending(false);
+    onDismissSqlProgress?.();
     setMessages((prev) =>
       prev.map((m) => (m.streaming ? { ...m, streaming: false, text: m.text || "(stopped)" } : m)),
     );
@@ -162,9 +186,11 @@ export function DashboardView({
             type?: string;
             text?: string;
             name?: string;
+            sql?: string;
             status?: string;
             session_id?: string;
             error?: string;
+            chart?: { title?: string; description?: string; sql?: string; mosaic_spec?: Record<string, unknown> };
           };
           try {
             ev = JSON.parse(trimmed);
@@ -182,9 +208,29 @@ export function DashboardView({
             const tname = ev.name;
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantId ? { ...m, tools: [...(m.tools ?? []), tname] } : m,
+                m.id === assistantId ? { ...m, tools: [...(m.tools ?? []), { name: tname }] } : m,
               ),
             );
+          } else if (ev.type === "tool_sql" && ev.name && ev.sql) {
+            const tname = ev.name;
+            const sql = ev.sql;
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== assistantId) return m;
+                const tools = [...(m.tools ?? [])];
+                const idx = tools.findIndex((t) => t.name === tname && !t.sql);
+                if (idx >= 0) tools[idx] = { ...tools[idx], sql };
+                else if (!tools.some((t) => t.name === tname && t.sql === sql)) tools.push({ name: tname, sql });
+                return { ...m, tools };
+              }),
+            );
+          } else if (ev.type === "chart" && ev.chart?.mosaic_spec && ev.chart.title) {
+            onPreviewChart?.({
+              title: ev.chart.title,
+              description: ev.chart.description,
+              sql: ev.chart.sql,
+              mosaic_spec: ev.chart.mosaic_spec,
+            });
           } else if (ev.type === "delta" && ev.text) {
             const chunk = ev.text;
             setMessages((prev) =>
@@ -370,39 +416,61 @@ export function DashboardView({
                     border: "1px solid var(--border)",
                   }}
                 >
-                  <div
-                    className="mono soft"
-                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 10.5, marginBottom: 4 }}
-                  >
-                    <span>{m.role === "user" ? "YOU" : "CLAUDE CODE"}</span>
-                    {m.streaming && (
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--ink-muted)" }}>
-                        <span className="pulse-dot" style={{ background: "var(--crimson)" }} />
-                        {m.status || (m.text ? "streaming…" : m.tools?.length ? "running tools…" : "thinking…")}
-                      </span>
-                    )}
+                  <div className="mono soft" style={{ fontSize: 10.5, marginBottom: 4 }}>
+                    {m.role === "user" ? "YOU" : "CLAUDE CODE"}
                   </div>
-                  {m.tools && m.tools.length > 0 && (
-                    <div className="chip-row" style={{ marginBottom: 6 }}>
-                      {Array.from(
-                        m.tools.reduce((acc, name) => acc.set(name, (acc.get(name) ?? 0) + 1), new Map<string, number>()),
-                      ).map(([t, count]) => (
-                        <span key={t} className="chip chip-static mono" style={{ fontSize: 10.5 }}>
-                          {count > 1 ? `${t} ×${count}` : t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                   {m.role === "assistant" ? (
-                    m.text ? (
-                      <MarkdownView text={m.text} />
-                    ) : m.streaming ? (
-                      <span className="muted" style={{ fontSize: 12.5 }}>
-                        Working…
-                      </span>
-                    ) : null
+                    m.text ? <MarkdownView text={m.text} /> : null
                   ) : (
                     <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{m.text}</div>
+                  )}
+                  {m.tools && m.tools.length > 0 && (
+                    <div style={{ marginTop: m.text ? 8 : 0 }}>
+                      {m.tools.some((t) => !t.sql) && (
+                        <div className="chip-row" style={{ marginBottom: m.tools.some((t) => t.sql) ? 6 : 0 }}>
+                          {Array.from(
+                            m.tools
+                              .filter((t) => !t.sql)
+                              .reduce((acc, t) => acc.set(t.name, (acc.get(t.name) ?? 0) + 1), new Map<string, number>()),
+                          ).map(([name, count]) => (
+                            <span key={name} className="chip chip-static mono" style={{ fontSize: 10.5 }}>
+                              {count > 1 ? `${name} ×${count}` : name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {m.tools
+                        .filter((t) => t.sql)
+                        .map((t, i) => (
+                          <div key={`${t.name}-sql-${i}`} style={{ marginTop: i === 0 ? 0 : 6 }}>
+                            <div className="mono soft" style={{ fontSize: 10.5, marginBottom: 3 }}>
+                              {t.name}
+                            </div>
+                            <pre
+                              className="code-block"
+                              style={{ fontSize: 11, maxHeight: 200, overflow: "auto" }}
+                            >
+                              {t.sql}
+                            </pre>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                  {m.streaming && (
+                    <div
+                      className="mono"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        marginTop: 8,
+                        fontSize: 10.5,
+                        color: "var(--ink-muted)",
+                      }}
+                    >
+                      <span className="pulse-dot" style={{ background: "var(--crimson)" }} />
+                      {m.status || (m.text ? "streaming…" : m.tools?.length ? "running tools…" : "thinking…")}
+                    </div>
                   )}
                 </div>
               ))}
@@ -439,15 +507,33 @@ export function DashboardView({
                             : "Quail GPU · completed"}
                     </strong>
                     <span className="soft">
-                      {sqlProgress.rows_done} / {sqlProgress.total_rows || "?"} rows ·{" "}
+                      {sqlProgress.total_rows > 0
+                        ? `${sqlProgress.rows_done} / ${sqlProgress.total_rows} rows · `
+                        : sqlProgress.rows_done > 0
+                          ? `${sqlProgress.rows_done} rows · `
+                          : ""}
                       {(sqlProgress.status === "running" || sqlProgress.status === "streaming"
                         ? liveElapsed
                         : sqlProgress.elapsed_s
                       ).toFixed(1)}
                       s{sqlProgress.model ? ` · ${sqlProgress.model}` : ""}
                     </span>
+                    {sqlStalled && (
+                      <span className="mono" style={{ color: "var(--crimson)", fontSize: 11 }}>
+                        no updates for {Math.round(sqlSilentFor)}s (query process may have stopped)
+                      </span>
+                    )}
                     <div style={{ flex: 1 }} />
-                    {sqlProgress.status !== "running" && sqlProgress.status !== "streaming" && onDismissSqlProgress && (
+                    {sqlProgress.sql && (
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
+                        onClick={() => setShowSql((v) => !v)}
+                      >
+                        {showSql ? "Hide query" : "Show query"}
+                      </button>
+                    )}
+                    {onDismissSqlProgress && (
                       <button
                         className="btn btn-sm btn-ghost"
                         style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
@@ -466,7 +552,8 @@ export function DashboardView({
                       marginBottom: sqlProgress.sample_rows && sqlProgress.sample_rows.length > 0 ? 8 : 0,
                     }}
                   >
-                    {sqlProgress.status === "running" && sqlProgress.rows_done === 0 ? (
+                    {(sqlProgress.status === "running" || sqlProgress.status === "streaming") &&
+                    (sqlProgress.rows_done === 0 || sqlProgress.total_rows === 0) ? (
                       <div
                         className="progress-indeterminate"
                         style={{ background: "#137a45" }}
@@ -488,6 +575,11 @@ export function DashboardView({
                       />
                     )}
                   </div>
+                  {showSql && sqlProgress.sql && (
+                    <pre className="code-block" style={{ fontSize: 11, margin: "6px 0 8px", maxHeight: 220, overflow: "auto" }}>
+                      {sqlProgress.sql}
+                    </pre>
+                  )}
                   {sqlProgress.error && (
                     <div className="mono" style={{ fontSize: 11, color: "var(--crimson)", marginTop: 6 }}>
                       {sqlProgress.error}
@@ -637,7 +729,8 @@ export function DashboardView({
             Dashboard
           </h3>
           <span className="muted mono" style={{ fontSize: 11.5 }}>
-            {savedCharts.length} chart{savedCharts.length === 1 ? "" : "s"}
+            {savedCharts.length + draftCharts.length} chart
+            {savedCharts.length + draftCharts.length === 1 ? "" : "s"}
           </span>
           <div style={{ flex: 1 }} />
           <div style={{ display: "flex", gap: 14, fontSize: 12 }} className="mono">
@@ -663,7 +756,7 @@ export function DashboardView({
           }}
           onDrop={(e) => void handleDashboardDrop(e)}
         >
-          {savedCharts.length === 0 ? (
+          {savedCharts.length === 0 && draftCharts.length === 0 ? (
             <div style={{ padding: "56px 24px", textAlign: "center" }}>
               <h4 className="serif" style={{ margin: "0 0 6px", fontSize: 16 }}>
                 {dropActive ? "Drop chart to add to Dashboard" : "Your dashboard is empty"}
@@ -684,6 +777,29 @@ export function DashboardView({
                   Drop chart to add to Dashboard
                 </div>
               )}
+              {draftCharts.map((draft) => (
+                <div key={draft.id} className="filter-box" style={{ borderColor: "var(--crimson)" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                    <h4 className="serif" style={{ margin: 0, fontSize: 16, flex: 1, minWidth: 0 }}>
+                      {draft.title}
+                    </h4>
+                    <button className="btn btn-sm btn-primary" onClick={() => void addDraftToDashboard(draft)}>
+                      Keep
+                    </button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => onDismissDraft(draft.id)}>
+                      &times;
+                    </button>
+                  </div>
+                  {draft.description && (
+                    <p className="muted" style={{ margin: "0 0 8px", fontSize: 13 }}>
+                      {draft.description}
+                    </p>
+                  )}
+                  <div style={{ overflowX: "auto" }}>
+                    <MosaicChart dataset={dataset} spec={draft.mosaic_spec} />
+                  </div>
+                </div>
+              ))}
               {savedCharts.map((ch) => (
                 <div
                   key={ch.slug}

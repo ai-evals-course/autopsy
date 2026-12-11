@@ -23,6 +23,48 @@ from autopsy.mosaic import build_mosaic_specs
 from autopsy.store import DatasetStore
 
 
+def _charts_from_tool_results(content: Any) -> list[dict[str, Any]]:
+    """Pull Mosaic previews out of a Claude tool-result message.
+
+    The chart is created in the MCP process, which also posts it over SSE. The chat stream
+    carries the same preview so the open page still shows the card when that SSE event is dropped.
+    """
+    blocks = content if isinstance(content, list) else []
+    found: list[dict[str, Any]] = []
+    for blk in blocks:
+        if not isinstance(blk, dict) or blk.get("type") != "tool_result":
+            continue
+        raw = blk.get("content")
+        if isinstance(raw, list):
+            raw = "\n".join(
+                str(part.get("text") or "") if isinstance(part, dict) else str(part) for part in raw
+            )
+        if not isinstance(raw, str) or "mosaic_spec" not in raw:
+            continue
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("result"), str):
+            try:
+                obj = json.loads(obj["result"])
+            except json.JSONDecodeError:
+                continue
+        chart = obj.get("chart") if isinstance(obj, dict) else None
+        if not isinstance(chart, dict) and isinstance(obj, dict) and isinstance(obj.get("mosaic_spec"), dict):
+            chart = obj
+        if isinstance(chart, dict) and isinstance(chart.get("mosaic_spec"), dict):
+            found.append(
+                {
+                    "title": str(chart.get("title") or "Chart"),
+                    "description": str(chart.get("description") or ""),
+                    "sql": str(chart.get("sql") or ""),
+                    "mosaic_spec": chart["mosaic_spec"],
+                }
+            )
+    return found
+
+
 def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
     """Compute live chart specs & series directly from LanceDB."""
     traces_res = store.query_traces(limit=10000)
@@ -193,6 +235,54 @@ async def _iter_stream_lines(stream: asyncio.StreamReader) -> AsyncIterator[byte
             del buf[: idx + 1]
 
 
+
+def build_agent_context(store: DatasetStore, panel_path: str | None = None) -> str:
+    """Return the first-turn agent prompt: the dataset's real tables, then query rules."""
+    schema = "\n".join(f"- `{t}`: {', '.join(cols)}" for t, cols in store.describe_tables().items())
+    return (
+        f"[autopsy context: dataset='{store.slug}'"
+        + (f", currently viewing='{panel_path}'" if panel_path else "")
+        + "]\n\n"
+        "Tables you can query with `ea_run_sql` (DataFusion on CPU, Quail AI-SQL on GPU):\n"
+        f"{schema}\n\n"
+        "What each table is:\n"
+        "- `spans`: one row per message, tool call, or tool result. `kind` is one of "
+        "'system', 'user', 'assistant', 'thinking', 'tool_call', 'tool_result'; `name` is the tool name; "
+        "`content` is the text. Each row carries its trace's `model`, `task_id`, and `domain`.\n"
+        "- `traces`: one row per run, with outcome and grader columns (`outcome`, `reward`, ...).\n"
+        "- `behavior_traces`: `traces` without grader columns; `behavior_text` is the whole run as one long string.\n"
+        "- `trace_windows`: 4-turn slices of each run, for finding the turn where a failure starts.\n\n"
+        "How to work:\n"
+        "The user sees your normal text, not your thinking. Before every `ea_run_sql`, write one or two sentences: "
+        "what you are about to measure and why this query answers it. After the result, write what the numbers say and "
+        "whether that answers the question. Send one query per turn. Do not batch several `ea_run_sql` calls. Stop when "
+        "the question is answered. Three queries is a lot; if something is still open, name the gap instead of searching further.\n\n"
+        "Rules:\n"
+        "1. Answer with plain SQL (filters, `GROUP BY`, regex `~*`) whenever possible; it costs no GPU time.\n"
+        "2. When you need an AI call, run it on the smallest text that answers the question. For questions about "
+        "messages (is the user frustrated, did the agent apologize), call AI on `spans` filtered by `kind` (skip empty "
+        "content and control tokens like '###STOP###') and roll up per trace: `SELECT trace_id, model FROM spans "
+        "WHERE kind = 'user' AND LENGTH(content) > 0 AND content NOT LIKE '###%' GROUP BY trace_id, model "
+        "HAVING BOOL_OR(AI.CLASSIFY(content, [...]) = 'frustrated')`. For a fraction, put `BOOL_OR(...) AS f` in a "
+        "subquery grouped by `trace_id` and count `f` in the outer query.\n"
+        "3. Use `behavior_traces.behavior_text` only for judgments that need the whole run including tool calls, and "
+        "sample with `LIMIT 150` first when more than 250 rows match.\n"
+        "4. Never put a JOIN under an AI call (Quail drops rows); `spans` already has the trace attributes you need.\n"
+        "5. For judgments, prefer `AI.CLASSIFY(content, [{'label': ..., 'description': ...}, ...])` with contrasting labels, "
+        "including a neutral or 'no issue' label, over a bare yes/no `AI.IF`: a vague `AI.IF` says yes to many neutral "
+        "messages, and `BOOL_OR` over ~13 messages per trace turns that noise into a near-100% trace rate. Name what does "
+        "not count in the descriptions. Do not add few-shot examples: on τ²-bench user messages, six examples made `AI.IF` "
+        "flag 89.5% of messages (worse than 42% with no examples) and ran slower, because Quail puts `{0}` first and "
+        "re-reads the example text after every row. Put several AI calls over the same column in one SELECT so Quail "
+        "reads each text once.\n"
+        "6. Before reporting a rate, read 10 to 15 flagged rows and say whether they look right.\n"
+        "7. `ea_run_sql` returns exact `summary` counts over all rows even when `rows` is capped at 100; never re-run "
+        "a query to page through results.\n"
+        "8. After an aggregation or AI-SQL query, call `ea_create_chart` so a chart card appears in the UI.\n"
+        "9. The final reply is the headline number, then a compact table. The sentences before and after each query are "
+        "part of that reply.\n\n"
+    )
+
 class ClaudeCodeAgentRunner:
     """Invokes the local `claude` CLI (`claude -p --resume <session_id>`) wired to `autopsy-mcp`.
 
@@ -212,137 +302,6 @@ class ClaudeCodeAgentRunner:
             "claude_cli_available": bool(claude_bin),
             "claude_path": claude_bin,
             "mcp_available": bool(mcp_bin),
-        }
-
-    async def chat(
-        self,
-        store: DatasetStore,
-        *,
-        message: str,
-        session_id: str | None = None,
-        panel_path: str | None = None,
-        server_origin: str | None = None,
-    ) -> dict[str, Any]:
-        claude_bin = shutil.which("claude")
-        if not claude_bin:
-            return {
-                "available": False,
-                "session_id": session_id,
-                "reply": (
-                    "Local Claude Code CLI (`claude`) was not found on this server. "
-                    "Run `autopsy serve` locally alongside Claude Code so the Agent tab and "
-                    "your terminal Claude Code plugin share full conversation history and live UI control."
-                ),
-                "tool_calls": [],
-            }
-
-        origin = (server_origin or f"http://{self.settings.host}:{self.settings.port}").rstrip("/")
-        mcp_bin = shutil.which("autopsy-mcp")
-        if mcp_bin:
-            mcp_cmd = {"command": mcp_bin, "args": []}
-        else:
-            mcp_cmd = {"command": "python3", "args": ["-m", "autopsy.mcp_server"]}
-
-        mcp_env: dict[str, str] = {
-            "AUTOPSY_STORAGE_URI": self.settings.storage_uri,
-            "AUTOPSY_URL": origin,
-            "AUTOPSY_QUAIL_MODEL": self.settings.quail_model,
-            "AUTOPSY_QUAIL_DEVICE": self.settings.quail_device,
-        }
-        if self.settings.quail_endpoint:
-            mcp_env["AUTOPSY_QUAIL_ENDPOINT"] = self.settings.quail_endpoint
-        if self.settings.quail_server_token:
-            mcp_env["AUTOPSY_QUAIL_SERVER_TOKEN"] = self.settings.quail_server_token
-
-        mcp_config = {
-            "mcpServers": {
-                "autopsy": {
-                    **mcp_cmd,
-                    "env": mcp_env,
-                }
-            }
-        }
-
-        context_prefix = (
-            f"[autopsy context: dataset='{store.slug}'"
-            + (f", currently viewing='{panel_path}'" if panel_path else "")
-            + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
-            "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). "
-            "SQL rule: always answer with deterministic DataFusion SQL, metadata filters, spans, "
-            "JSON functions, and regex (`~*` / `~` for substring matches) first (0 GPU). When AI functions are needed, "
-            "pre-filter with plain SQL/regex first, choose the cheapest AI function "
-            "(AI.IF -> AI.CLASSIFY -> AI.SCORE -> AI.EXTRACT -> AI.MAP), fuse multiple AI calls "
-            "over the same document column in one SELECT for KV reuse, and check behavior_traces "
-            "to avoid outcome leakage. When a chart helps answer the question, call ea_create_chart "
-            "so it appears live in the UI and ask if the user wants to pin it.]\n\n"
-        )
-        full_prompt = message if session_id else (context_prefix + message)
-
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-            json.dump(mcp_config, tf)
-            mcp_cfg_path = tf.name
-
-        cmd = [
-            claude_bin,
-            "-p",
-            full_prompt,
-            "--output-format",
-            "json",
-            "--mcp-config",
-            mcp_cfg_path,
-            "--allowedTools",
-            "mcp__autopsy__*",
-        ]
-        plugin_root = Path(__file__).resolve().parents[2]
-        if (plugin_root / ".claude-plugin" / "plugin.json").exists():
-            cmd.extend(["--plugin-dir", str(plugin_root)])
-        if session_id:
-            cmd.extend(["--resume", session_id])
-
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env={**os.environ, "AUTOPSY_URL": origin},
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
-        except asyncio.TimeoutError:
-            return {
-                "available": True,
-                "session_id": session_id,
-                "reply": "Claude Code timed out after 180s.",
-                "tool_calls": [],
-            }
-        finally:
-            try:
-                Path(mcp_cfg_path).unlink(missing_ok=True)
-            except Exception:
-                pass
-
-        raw_out = stdout.decode("utf-8", errors="replace").strip()
-        raw_err = stderr.decode("utf-8", errors="replace").strip()
-        if proc.returncode != 0:
-            return {
-                "available": True,
-                "session_id": session_id,
-                "reply": f"Claude Code exited with code {proc.returncode}: {raw_err or raw_out}",
-                "tool_calls": [],
-            }
-
-        try:
-            data = json.loads(raw_out)
-            new_sid = data.get("session_id") or session_id
-            reply_text = str(data.get("result") or raw_out)
-        except json.JSONDecodeError:
-            new_sid = session_id
-            reply_text = raw_out
-
-        return {
-            "available": True,
-            "session_id": new_sid,
-            "reply": reply_text,
-            "tool_calls": [],
         }
 
     async def chat_stream(
@@ -393,27 +352,7 @@ class ClaudeCodeAgentRunner:
             }
         }
 
-        context_prefix = (
-            f"[autopsy context: dataset='{store.slug}'"
-            + (f", currently viewing='{panel_path}'" if panel_path else "")
-            + ". Use the autopsy MCP tools (ea_list_traces, ea_get_trace, ea_compare_traces, "
-            "ea_run_sql, ea_create_chart, ea_pin_chart, ea_show_in_ui). "
-            "SQL rule: always answer with deterministic DataFusion SQL, metadata filters, spans, "
-            "and regex (`~*` / `~` for substring matches) first (0 GPU). Scalar fields from `metadata_json` "
-            "(such as `domain`, `threat_model`, `attack_category`, `mode`, etc.) are promoted as top-level columns "
-            "on `traces`, `failed_traces`, AND `behavior_traces` (leak-free keys only on `behavior_traces`). "
-            "Quail AI-SQL rules: (1) query ONE flat table directly (`FROM behavior_traces WHERE ...` or `FROM failed_traces WHERE ...`) — "
-            "NEVER `JOIN behavior_traces` to `traces` or wrap AI calls in a joined CTE (Quail's join dynamic filter can drop rows); "
-            "(2) avoid Postgres array subscripting `[1]` or `::` casts in Quail (use `CAST(x AS VARCHAR)`, `split_part`, `regexp_replace`, or promoted metadata columns); "
-            "(3) pre-filter with plain SQL/regex first, choose the cheapest AI function (`AI.IF` -> `AI.CLASSIFY` -> `AI.SCORE` -> `AI.EXTRACT` -> `AI.MAP`), "
-            "and fuse multiple AI calls over the same document column in one SELECT for KV reuse; "
-            "(4) keep row-level AI-SQL flat (no `GROUP BY`/`ORDER BY` above `AI.*`) so rows stream live to the UI progress bar, then aggregate in Python or follow-up SQL. "
-            "Chart rule: whenever you run an aggregation, model comparison, or AI-SQL classification/scoring query, "
-            "ALWAYS call `ea_create_chart` (passing aggregated `rows=[...]` for AI-SQL results, or `sql` / `trace_analysis` columns for plain SQL) "
-            "so a live draggable chart card appears immediately for the user to add to their Dashboard. "
-            "Style rule: keep chat responses concise and scannable (headline findings + compact summary table; "
-            "avoid dumping long raw row lists or essays into chat — let the live chart carry the detail).]\n\n"
-        )
+        context_prefix = build_agent_context(store, panel_path)
         full_prompt = message if session_id else (context_prefix + message)
 
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
@@ -517,12 +456,19 @@ class ClaudeCodeAgentRunner:
                             continue
                         if blk.get("type") == "tool_use" and blk.get("name"):
                             tool_name = str(blk["name"]).replace("mcp__autopsy__", "")
+                            inp = blk.get("input") if isinstance(blk.get("input"), dict) else {}
+                            sql = inp.get("sql")
+                            if isinstance(sql, str) and sql.strip():
+                                yield {"type": "tool_sql", "name": tool_name, "sql": sql.strip()}
                             last_status = f"running {tool_name}…"
                             yield {"type": "status", "status": last_status}
                         elif blk.get("type") == "text" and blk.get("text") and not streamed_any_delta:
                             streamed_any_delta = True
                             yield {"type": "delta", "text": str(blk["text"])}
                 elif etype == "user":
+                    msg = ev.get("message") or {}
+                    for chart in _charts_from_tool_results(msg.get("content")):
+                        yield {"type": "chart", "chart": chart}
                     last_status = "processing tool result…"
                     yield {"type": "status", "status": last_status}
                 elif etype == "result":

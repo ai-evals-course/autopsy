@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import re
 from typing import Any
 
 import httpx
@@ -214,30 +216,53 @@ async def _emit_sql_progress(dataset: str, payload: dict[str, Any]) -> None:
 
 
 def _estimate_ai_sql_rows(ds: Any, sql: str, fallback: int) -> int:
-    """Estimate filtered row count for an AI-SQL query using local DataFusion (0 GPU)."""
+    """Estimate filtered row count for an AI-SQL query using local DataFusion (0 GPU).
+
+    When `WHERE` mixes deterministic predicates with `AI.*`, strips the `AI.*` clause(s)
+    so the denominator reflects the real pre-filtered input count (never raw `spans` count).
+    Returns `0` (rendered as `?`) if no accurate estimate can be computed.
+    """
     import re
 
     clean = sql.strip().rstrip(";")
     limit_m = re.search(r"\bLIMIT\s+(\d+)\b", clean, re.IGNORECASE)
     limit_cap = int(limit_m.group(1)) if limit_m else None
 
-    # For simple single-SELECT queries without AI.* inside WHERE, count matching input rows directly
+    # Handle simple CTEs or direct FROM clauses without AI.* in FROM
     from_m = re.search(
         r"\bFROM\b(.+?)(?:\bGROUP\s+BY\b|\bORDER\s+BY\b|\bLIMIT\b|$)",
         clean,
         re.IGNORECASE | re.DOTALL,
     )
-    if from_m and not re.search(r"\bAI\.", from_m.group(1), re.IGNORECASE):
-        try:
-            _, cnt_rows = ds.execute_datafusion_sql(f"SELECT COUNT(*) AS n FROM {from_m.group(1)}")
-            if cnt_rows:
-                n = int(next(iter(cnt_rows[0].values())))
-                if n > 0:
-                    return min(n, limit_cap) if limit_cap is not None else n
-        except Exception:
-            pass
+    if from_m and not re.search(r"\bWITH\b", clean[: from_m.start()], re.IGNORECASE):
+        from_clause = from_m.group(1)
+        if re.search(r"\bAI\.", from_clause, re.IGNORECASE):
+            # Keep only the deterministic prefix of WHERE before the first AI.* predicate
+            where_m = re.search(r"\bWHERE\b", from_clause, re.IGNORECASE)
+            if where_m:
+                before_where = from_clause[: where_m.start()]
+                where_body = from_clause[where_m.end() :]
+                # Split top-level AND clauses and keep those without AI.*
+                parts = re.split(r"\bAND\b", where_body, flags=re.IGNORECASE)
+                det_parts = [p.strip() for p in parts if p.strip() and not re.search(r"\bAI\.", p, re.IGNORECASE)]
+                if det_parts:
+                    from_clause = f"{before_where} WHERE " + " AND ".join(det_parts)
+                else:
+                    from_clause = before_where
+        if not re.search(r"\bAI\.", from_clause, re.IGNORECASE):
+            try:
+                _, cnt_rows = ds.execute_datafusion_sql(f"SELECT COUNT(*) AS n FROM {from_clause}")
+                if cnt_rows:
+                    n = int(next(iter(cnt_rows[0].values())))
+                    if n > 0:
+                        return min(n, limit_cap) if limit_cap is not None else n
+            except Exception:
+                pass
     if limit_cap is not None and limit_cap > 0:
         return min(fallback, limit_cap) if fallback > 0 else limit_cap
+    # Never display an absurd unfiltered fallback (like 35k spans) when a WHERE/CTE exists
+    if re.search(r"\b(WHERE|WITH)\b", clean, re.IGNORECASE):
+        return 0
     return fallback
 
 
@@ -251,45 +276,59 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
         if is_ai_sql(sql):
             load_saved_connection(_settings, force=not bool(_settings.quail_endpoint))
             tbls = ds.build_quail_tables(sql)
-            explain = _executor.explain(sql, tbls)
             if dry_run:
+                explain = _executor.explain(sql, tbls)
                 return json.dumps({"engine": "quail", "explain": explain.__dict__}, indent=2)
 
             qid = f"{dataset}:mcp_sql:{int(time.time() * 1000)}"
             t0 = time.monotonic()
-            total_rows = _estimate_ai_sql_rows(ds, sql, explain.estimated_rows)
-            await _emit_sql_progress(
-                dataset,
-                {
-                    "query_id": qid,
-                    "status": "running",
-                    "sql": sql.strip(),
-                    "rows_done": 0,
-                    "total_rows": total_rows,
-                    "elapsed_s": 0.0,
-                    "model": explain.model,
-                    "sample_rows": [],
-                },
-            )
+            fallback_rows = max((t.num_rows for t in tbls.values()), default=0)
+            aggregates = bool(re.search(r"\bGROUP\s+BY\b", sql, re.IGNORECASE))
+            # Aggregates emit only their few output rows at the end, so a row count is meaningless.
+            total_rows = 0 if aggregates else _estimate_ai_sql_rows(ds, sql, fallback_rows)
+            model_name = _settings.quail_model
             rows: list[dict[str, Any]] = []
-            try:
-                async for batch, _ in _executor.execute_stream(
-                    query_id=qid, sql=sql, tables=tbls, batch_rows=8, task_kind="sql"
-                ):
-                    rows.extend(batch)
+
+            async def _heartbeat() -> None:
+                while True:
                     await _emit_sql_progress(
                         dataset,
                         {
                             "query_id": qid,
-                            "status": "streaming",
+                            "status": "streaming" if rows else "running",
                             "sql": sql.strip(),
                             "rows_done": len(rows),
-                            "total_rows": max(total_rows, len(rows)),
+                            "total_rows": max(total_rows, len(rows)) if total_rows > 0 else 0,
                             "elapsed_s": round(time.monotonic() - t0, 1),
-                            "model": explain.model,
+                            "model": model_name,
                             "sample_rows": json.loads(json.dumps(rows[-6:], default=str)),
                         },
                     )
+                    await asyncio.sleep(5.0)
+
+            heartbeat = asyncio.create_task(_heartbeat())
+            last_emit = 0.0
+            try:
+                async for batch, _ in _executor.execute_stream(
+                    query_id=qid, sql=sql, tables=tbls, batch_rows=64, task_kind="sql"
+                ):
+                    rows.extend(batch)
+                    now_m = time.monotonic()
+                    if now_m - last_emit >= 0.4 or len(rows) <= 64:
+                        last_emit = now_m
+                        await _emit_sql_progress(
+                            dataset,
+                            {
+                                "query_id": qid,
+                                "status": "streaming",
+                                "sql": sql.strip(),
+                                "rows_done": len(rows),
+                                "total_rows": max(total_rows, len(rows)) if total_rows > 0 else 0,
+                                "elapsed_s": round(now_m - t0, 1),
+                                "model": model_name,
+                                "sample_rows": json.loads(json.dumps(rows[-6:], default=str)),
+                            },
+                        )
             except Exception as run_exc:
                 await _emit_sql_progress(
                     dataset,
@@ -300,12 +339,14 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
                         "rows_done": len(rows),
                         "total_rows": max(total_rows, len(rows)),
                         "elapsed_s": round(time.monotonic() - t0, 1),
-                        "model": explain.model,
+                        "model": model_name,
                         "error": str(run_exc),
                         "sample_rows": json.loads(json.dumps(rows[-6:], default=str)),
                     },
                 )
                 raise
+            finally:
+                heartbeat.cancel()
 
             await _emit_sql_progress(
                 dataset,
@@ -316,11 +357,66 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
                     "rows_done": len(rows),
                     "total_rows": len(rows),
                     "elapsed_s": round(time.monotonic() - t0, 1),
-                    "model": explain.model,
+                    "model": model_name,
                     "sample_rows": json.loads(json.dumps(rows[-6:], default=str)),
                 },
             )
-            return json.dumps({"engine": "quail", "rows": rows[:100]}, indent=2, default=str)
+            # Compute exact summaries over ALL returned rows so Claude never loses counts past rows[:100]
+            from collections import Counter
+
+            summary: dict[str, Any] = {"total_rows": len(rows)}
+            if rows:
+                cols = list(rows[0].keys())
+                val_counts: dict[str, dict[str, int]] = {}
+                bool_cols: list[str] = []
+                group_cols = [c for c in ("model", "domain", "outcome", "status", "persona") if c in cols]
+                for c in cols:
+                    if c in ("trace_id", "window_id", "task_id", "behavior_text", "outcome_text", "content", "window_text", "summary"):
+                        continue
+                    vals = [r.get(c) for r in rows]
+                    if all(isinstance(v, bool) or v is None for v in vals) and any(isinstance(v, bool) for v in vals):
+                        bool_cols.append(c)
+                        t_cnt = sum(1 for v in vals if v is True)
+                        f_cnt = sum(1 for v in vals if v is False)
+                        val_counts[c] = {"true": t_cnt, "false": f_cnt, "true_pct": round(100.0 * t_cnt / max(1, t_cnt + f_cnt), 2)}
+                    else:
+                        cnt = Counter(str(v) for v in vals)
+                        if len(cnt) <= 20:
+                            val_counts[c] = dict(cnt.most_common(20))
+                if val_counts:
+                    summary["column_counts"] = val_counts
+                if bool_cols and group_cols:
+                    breakdowns: dict[str, list[dict[str, Any]]] = {}
+                    for bcol in bool_cols[:3]:
+                        for gcol in group_cols[:3]:
+                            grp: dict[str, list[bool]] = {}
+                            for r in rows:
+                                v = r.get(bcol)
+                                if isinstance(v, bool):
+                                    grp.setdefault(str(r.get(gcol)), []).append(v)
+                            breakdowns[f"{bcol}_by_{gcol}"] = [
+                                {
+                                    gcol: gk,
+                                    "total": len(gvals),
+                                    "true": sum(1 for x in gvals if x),
+                                    "true_pct": round(100.0 * sum(1 for x in gvals if x) / max(1, len(gvals)), 1),
+                                }
+                                for gk, gvals in sorted(grp.items())
+                            ]
+                    summary["breakdowns"] = breakdowns
+
+            return json.dumps(
+                {
+                    "engine": "quail",
+                    "total_rows": len(rows),
+                    "elapsed_s": round(time.monotonic() - t0, 1),
+                    "summary": summary,
+                    "truncated": len(rows) > 100,
+                    "rows": rows[:100],
+                },
+                indent=2,
+                default=str,
+            )
 
         cols, rows = ds.execute_datafusion_sql(sql)
         return json.dumps({"engine": "datafusion", "columns": cols, "rows": rows[:200]}, indent=2, default=str)

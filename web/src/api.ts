@@ -1,5 +1,4 @@
 import type {
-  AgentChatResponse,
   AnnotationItem,
   AxialCodeItem,
   ChartSpec,
@@ -192,6 +191,7 @@ export const api = {
         status: string;
         completed_rows: number;
         total_rows: number;
+        phase?: string;
         sql_text?: string;
         metrics?: {
           wall_s?: number;
@@ -271,11 +271,4 @@ export const api = {
     req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/charts/${slug}`, { method: "DELETE" }),
 
   agentStatus: () => req<{ claude_cli_available: boolean; claude_path: string | null; mcp_available: boolean }>("/api/v1/agent/status"),
-
-  agentChat: (dataset: string, message: string, sessionId: string | null, panelPath: string | null) =>
-    req<AgentChatResponse>(`/api/v1/datasets/${dataset}/agent/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, session_id: sessionId, panel_path: panelPath }),
-    }),
 };

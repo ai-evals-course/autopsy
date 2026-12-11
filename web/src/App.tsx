@@ -7,9 +7,25 @@ import { QuailServerModal } from "./components/QuailServerModal";
 import { TraceReaderView } from "./components/TraceReaderView";
 import { TracesView } from "./components/TracesView";
 import { UploadModal } from "./components/UploadModal";
-import type { OpenCodeSummary, TraceListResponse } from "./types";
+import type { OpenCodeHit, OpenCodeSummary, TraceListResponse } from "./types";
 
 type Tab = "traces" | "axial-codes" | "dashboard";
+
+/** The open-coding gate puts {0} first. Keep the question on that same line so the SQL block stays readable. */
+function tidyPromptSql(sql: string): string {
+  return sql.replace(/\{0\}[ \t]*\n+[ \t]*/g, "{0} ");
+}
+
+function codeHits(oc: OpenCodeSummary): OpenCodeHit[] {
+  if (oc.hits && oc.hits.length > 0) return oc.hits;
+  if (oc.trace_ids && oc.trace_ids.length > 0) {
+    return oc.trace_ids.map((trace_id) => ({
+      trace_id,
+      turn: trace_id === oc.sample_trace_id ? oc.sample_turn : null,
+    }));
+  }
+  return [{ trace_id: oc.sample_trace_id, turn: oc.sample_turn }];
+}
 
 export default function App() {
   const [datasets, setDatasets] = useState<Array<{ slug: string; trace_count: number }>>([]);
@@ -17,6 +33,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("traces");
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
   const [focusTurn, setFocusTurn] = useState<number | null>(null);
+  const [codeWalk, setCodeWalk] = useState<{ code: string; index: number; hits: OpenCodeHit[] } | null>(null);
   const [comparePair, setComparePair] = useState<[string, string] | null>(null);
 
   // Filters
@@ -42,6 +59,7 @@ export default function App() {
     status: "running" | "succeeded" | "cancelled" | "failed";
     completed_rows: number;
     total_rows: number;
+    phase?: string;
     sql_text?: string;
     error?: string;
     metrics?: {
@@ -136,6 +154,7 @@ export default function App() {
           run_type?: string;
           completed_rows?: number;
           total_rows?: number;
+          phase?: string;
           metrics?: {
             wall_s?: number;
             fresh_tokens?: number;
@@ -152,6 +171,7 @@ export default function App() {
           status: "running",
           completed_rows: d.completed_rows ?? prev?.completed_rows ?? 0,
           total_rows: d.total_rows ?? prev?.total_rows ?? 0,
+          phase: d.phase ?? prev?.phase,
           sql_text: prev?.sql_text,
           metrics: d.metrics ?? prev?.metrics,
         }));
@@ -271,10 +291,11 @@ export default function App() {
         };
         if (focus.preview_chart) {
           const ch = focus.preview_chart;
-          setDraftCharts((prev) => [
-            { id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, ...ch },
-            ...prev,
-          ]);
+          setDraftCharts((prev) => {
+            const spec = JSON.stringify(ch.mosaic_spec);
+            if (prev.some((p) => p.title === ch.title && JSON.stringify(p.mosaic_spec) === spec)) return prev;
+            return [{ id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, ...ch }, ...prev];
+          });
         }
         if (focus.compare && focus.compare.length === 2) {
           setComparePair([focus.compare[0], focus.compare[1]]);
@@ -538,6 +559,7 @@ export default function App() {
                 ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
                 : 0}
               %)
+              {activeRun.status === "running" && activeRun.phase ? ` · ${activeRun.phase}` : ""}
             </span>
             {activeRun.metrics?.wall_s !== undefined && (
               <span className="mono muted" style={{ fontSize: 11.5 }}>
@@ -610,15 +632,21 @@ export default function App() {
             }}
           >
             <div
+              className={
+                activeRun.status === "running" && activeRun.completed_rows === 0 ? "run-bar-wait" : undefined
+              }
               style={{
                 height: "100%",
-                width: `${
-                  activeRun.total_rows > 0
-                    ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
-                    : activeRun.status === "succeeded"
-                      ? 100
-                      : 15
-                }%`,
+                width:
+                  activeRun.status === "running" && activeRun.completed_rows === 0
+                    ? undefined
+                    : `${
+                        activeRun.total_rows > 0
+                          ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
+                          : activeRun.status === "succeeded"
+                            ? 100
+                            : 15
+                      }%`,
                 background:
                   activeRun.status === "failed"
                     ? "#b91c1c"
@@ -643,9 +671,10 @@ export default function App() {
                 border: "1px solid var(--border)",
                 borderRadius: 4,
                 overflowX: "auto",
+                whiteSpace: "pre-wrap",
               }}
             >
-              {activeRun.sql_text}
+              {tidyPromptSql(activeRun.sql_text)}
             </pre>
           )}
         </div>
@@ -665,8 +694,21 @@ export default function App() {
               dataset={dataset}
               traceId={openTraceId}
               initialFocusTurn={focusTurn}
-              onBack={() => { setOpenTraceId(null); void loadTraces(); }}
-              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
+              codeCursor={
+                codeWalk && codeWalk.hits.length > 1
+                  ? { label: codeWalk.code, index: codeWalk.index, total: codeWalk.hits.length }
+                  : null
+              }
+              onCodeStep={(delta) => {
+                if (!codeWalk) return;
+                const index = Math.min(codeWalk.hits.length - 1, Math.max(0, codeWalk.index + delta));
+                const hit = codeWalk.hits[index];
+                setCodeWalk({ ...codeWalk, index });
+                setOpenTraceId(hit.trace_id);
+                setFocusTurn(hit.turn ?? null);
+              }}
+              onBack={() => { setOpenTraceId(null); setCodeWalk(null); void loadTraces(); }}
+              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); setCodeWalk(null); }}
               onStartCompare={(l, r) => { setComparePair([l, r]); setOpenTraceId(null); }}
             />
           ) : tab === "traces" ? (
@@ -692,7 +734,7 @@ export default function App() {
               onClearSelection={() => setSelectedRows([])}
               onBulkAccept={(ids) => void handleBulkAccept(ids)}
               onBulkDismiss={(ids) => void handleBulkDismiss(ids)}
-              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); }}
+              onOpenTrace={(id, t) => { setOpenTraceId(id); setFocusTurn(t ?? null); setCodeWalk(null); }}
               onStartCompare={(l, r) => setComparePair([l, r])}
             />
           ) : tab === "axial-codes" ? (
@@ -710,6 +752,13 @@ export default function App() {
               currentUrl={activeUrl}
               draftCharts={draftCharts}
               onDismissDraft={(id) => setDraftCharts((prev) => prev.filter((c) => c.id !== id))}
+              onPreviewChart={(chart) =>
+                setDraftCharts((prev) => {
+                  const spec = JSON.stringify(chart.mosaic_spec);
+                  if (prev.some((p) => p.title === chart.title && JSON.stringify(p.mosaic_spec) === spec)) return prev;
+                  return [{ id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, ...chart }, ...prev];
+                })
+              }
               sqlProgress={sqlProgress}
               onDismissSqlProgress={() => setSqlProgress(null)}
             />
@@ -756,20 +805,20 @@ export default function App() {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {openCodes.map((oc) => (
-                  <div
-                    key={oc.raw_code}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "7px 9px",
-                      border: "1px solid var(--border)",
-                      borderRadius: 5,
-                      background: "var(--surface)",
-                      minWidth: 0,
-                    }}
-                  >
+                    <div
+                      key={oc.raw_code}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "7px 9px",
+                        border: `1px solid ${codeWalk?.code === oc.raw_code ? "var(--crimson)" : "var(--border)"}`,
+                        borderRadius: 5,
+                        background: "var(--surface)",
+                        minWidth: 0,
+                      }}
+                    >
                     <button
                       className="btn-ghost mono"
                       style={{
@@ -786,8 +835,13 @@ export default function App() {
                         wordBreak: "break-word",
                       }}
                       onClick={() => {
-                        setOpenTraceId(oc.sample_trace_id);
-                        setFocusTurn(oc.sample_turn ?? null);
+                        const hits = codeHits(oc);
+                        const hit = hits[0];
+                        setCodeWalk({ code: oc.raw_code, index: 0, hits });
+                        setOpenTraceId(hit.trace_id);
+                        setFocusTurn(hit.turn ?? null);
+                        setComparePair(null);
+                        setTab("traces");
                       }}
                     >
                       {oc.raw_code}{" "}

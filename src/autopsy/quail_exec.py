@@ -273,10 +273,9 @@ class QuailFlightClient:
 
 
 def _table_id_col(tbl: pa.Table) -> str | None:
-    if "window_id" in tbl.column_names:
-        return "window_id"
-    if "trace_id" in tbl.column_names:
-        return "trace_id"
+    for col in ("window_id", "span_id", "trace_id"):
+        if col in tbl.column_names:
+            return col
     return None
 
 
@@ -373,6 +372,9 @@ class QuailExecutor:
         elif "behavior_traces" in tables:
             target_tbl = tables["behavior_traces"]
             text_col = "behavior_text"
+        elif "spans" in tables:
+            target_tbl = tables["spans"]
+            text_col = "content"
         else:
             target_tbl = next(iter(tables.values()), pa.table({}))
             text_col = "behavior_text" if "behavior_text" in target_tbl.column_names else ""

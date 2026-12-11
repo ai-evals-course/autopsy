@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { ComparePayload } from "../types";
+import { TaskId } from "./TaskId";
 import { TurnBlock } from "./TurnBlock";
 import { TurnSparkline } from "./TurnSparkline";
 
@@ -76,8 +77,10 @@ export function CompareView({
                   {(tr.outcome || "unknown").toUpperCase()}
                 </span>
               </div>
-              <div className="mono muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                {tr.task_id} · {(tr.duration_ms / 1000).toFixed(1)} s · {tr.turn_count} turns ·{" "}
+              <div className="mono muted" style={{ fontSize: 11.5, marginTop: 4, minWidth: 0 }}>
+                <TaskId taskId={tr.task_id} variant="text" />
+                {" · "}
+                {(tr.duration_ms / 1000).toFixed(1)} s · {tr.turn_count} turns ·{" "}
                 <strong style={{ color: "var(--teal)" }}>diverges at T{divTurn}</strong>
               </div>
               <TurnSparkline segments={tr.span_timeline} divergenceTurn={divTurn} />

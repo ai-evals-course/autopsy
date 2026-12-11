@@ -886,11 +886,18 @@ class DatasetStore:
                     "sample_turn": r.get("evidence_turn") or None,
                     "sample_explanation": r.get("explanation", ""),
                     "trace_ids": [],
+                    "hits": [],
                 },
             )
             g["count"] += 1
             g["trace_ids"].append(tid)
+            g["hits"].append({"trace_id": tid, "turn": r.get("evidence_turn") or None})
         result = list(grouped.values())
+        for g in result:
+            g["hits"].sort(key=lambda h: h["trace_id"])
+            g["trace_ids"] = [h["trace_id"] for h in g["hits"]]
+            g["sample_trace_id"] = g["hits"][0]["trace_id"]
+            g["sample_turn"] = g["hits"][0]["turn"]
         result.sort(key=lambda x: x["count"], reverse=True)
         return result
 
@@ -1297,6 +1304,72 @@ class DatasetStore:
         "started_at",
     )
 
+    def describe_tables(self) -> dict[str, list[str]]:
+        """Return the queryable columns of the main tables, including promoted metadata columns."""
+        traces = self.read_arrow("traces")
+        full, _ = self._enrich_traces_with_metadata(traces, leak_free=False)
+        beh, beh_promoted = self._enrich_traces_with_metadata(traces, leak_free=True)
+        skip = {"external_id", "source_format", "prompt_version_tag", "content_hash", "ingested_at",
+                "span_timeline_json", "metadata_json", "agent_name", "source_dataset"}
+        return {
+            "spans": [c for c in self._spans_for_quail(None).column_names
+                      if c not in {"parent_span_id", "external_span_id", "depth", "metadata_json", "started_at"}],
+            "traces": [c for c in full.column_names if c not in skip],
+            "behavior_traces": [c for c in self._BEHAVIOR_BASE_COLS if c in beh.column_names and c not in skip] + beh_promoted,
+            "trace_windows": ["window_id", "trace_id", "model", "task_id", "start_turn", "end_turn", "window_text"],
+            "annotations": ["annotation_id", "trace_id", "turn_number", "note_text", "suggested_code"],
+            "codes": ["trace_id", "state", "raw_code", "explanation", "evidence_turn", "is_active"],
+            "axial_codes": ["axial_code_id", "slug", "name", "definition", "status"],
+            "trace_axial_codes": ["trace_id", "axial_code_id", "axial_slug", "confidence", "evidence_turn"],
+        }
+
+    def _spans_for_quail(self, sql: str | None) -> pa.Table:
+        """Return `spans` with trace-level `model`, `task_id`, and `domain` copied onto each row.
+
+        Quail drops rows when a join sits under an AI call, so span-level AI-SQL needs the
+        trace attributes on the span row itself. Rows are pre-filtered on literal `kind`
+        predicates and unreferenced columns are dropped to keep the upload small.
+        """
+        import pyarrow.compute as pc
+
+        spans = self.read_arrow("spans")
+        if sql:
+            kinds = set(re.findall(r"\bkind\s*=\s*'([a-z_]+)'", sql, re.IGNORECASE))
+            in_m = re.search(r"\bkind\s+IN\s*\(([^)]*)\)", sql, re.IGNORECASE)
+            if in_m:
+                kinds |= set(re.findall(r"'([a-z_]+)'", in_m.group(1)))
+            if kinds and not re.search(r"\bkind\s*(!=|<>|NOT\s+IN)", sql, re.IGNORECASE):
+                spans = spans.filter(pc.is_in(spans["kind"], pa.array(sorted(kinds))))
+
+        traces = self.read_arrow("traces")
+        meta: dict[str, dict[str, Any]] = {}
+        for tid, model, task_id, mj in zip(
+            traces["trace_id"].to_pylist(),
+            traces["model"].to_pylist(),
+            traces["task_id"].to_pylist(),
+            traces["metadata_json"].to_pylist(),
+        ):
+            try:
+                domain = (json.loads(mj) if mj else {}).get("domain")
+            except Exception:
+                domain = None
+            meta[tid] = {"model": model, "task_id": task_id, "domain": domain}
+        tids = spans["trace_id"].to_pylist()
+        for col in ("model", "task_id", "domain"):
+            if col not in spans.column_names:
+                vals = [meta.get(t, {}).get(col) for t in tids]
+                spans = spans.append_column(col, pa.array([None if v is None else str(v) for v in vals], type=pa.string()))
+
+        if sql and not re.search(r"SELECT\s+(\w+\.)?\*", sql, re.IGNORECASE):
+            always = {"span_id", "trace_id", "turn_number", "seq", "kind", "name"}
+            keep = [
+                c
+                for c in spans.column_names
+                if c in always or re.search(rf"\b{re.escape(c)}\b", sql, re.IGNORECASE)
+            ]
+            spans = spans.select(keep)
+        return spans
+
     def _register_arrow_table(self, ctx: datafusion.SessionContext, name: str, tbl: pa.Table) -> None:
         batches = tbl.to_batches()
         if not batches:
@@ -1310,11 +1383,11 @@ class DatasetStore:
         self,
         trace_rows: list[dict[str, Any]] | None = None,
         *,
-        window_size: int = 6,
+        window_size: int = 4,
         stride: int = 4,
         max_window_chars: int = 4500,
     ) -> pa.Table:
-        """Build leak-free overlapping turn windows (default: 6 turns, stride 4) with pinned Turn 1 goal.
+        """Build leak-free turn windows (default: 4 turns, stride 4) with pinned Turn 1 goal.
 
         Never includes outcome, status, reward, or grader evidence.
         """
@@ -1483,7 +1556,7 @@ class DatasetStore:
         behavior_tbl: pa.Table | None = None
 
         for name in TABLE_SCHEMAS.keys():
-            arrow_tbl = self.read_arrow(name)
+            arrow_tbl = self._spans_for_quail(None) if name == "spans" else self.read_arrow(name)
             if name == "traces":
                 traces_enriched, _ = self._enrich_traces_with_metadata(arrow_tbl, leak_free=False)
                 self._register_arrow_table(ctx, "traces", traces_enriched)
@@ -1536,25 +1609,41 @@ class DatasetStore:
         if wanted & {"traces", "failed_traces", "behavior_traces"}:
             traces_tbl = self.read_arrow("traces")
 
+        def _prune_unused_blobs(tbl: pa.Table) -> pa.Table:
+            """Drop heavy unreferenced text/JSON blob columns to keep HTTPS upload fast."""
+            if not sql or re.search(r"SELECT\s+\*", sql, re.IGNORECASE):
+                return tbl
+            heavy = ("behavior_text", "outcome_text", "span_timeline_json", "metadata_json")
+            drop = [
+                c
+                for c in heavy
+                if c in tbl.column_names and not re.search(rf"\b{re.escape(c)}\b", sql, re.IGNORECASE)
+            ]
+            if not drop:
+                return tbl
+            return tbl.select([c for c in tbl.column_names if c not in drop])
+
         for name in wanted:
             if name == "trace_windows":
                 tables["trace_windows"] = self.build_trace_windows()
             elif name == "traces" and traces_tbl is not None:
                 enriched, _ = self._enrich_traces_with_metadata(traces_tbl, leak_free=False)
-                tables["traces"] = enriched
+                tables["traces"] = _prune_unused_blobs(enriched)
             elif name == "failed_traces" and traces_tbl is not None:
                 enriched, _ = self._enrich_traces_with_metadata(traces_tbl, leak_free=False)
                 if enriched.num_rows > 0 and "outcome" in enriched.column_names:
                     mask = pc.equal(enriched["outcome"], "fail")
-                    tables["failed_traces"] = enriched.filter(mask)
+                    tables["failed_traces"] = _prune_unused_blobs(enriched.filter(mask))
                 else:
-                    tables["failed_traces"] = enriched
+                    tables["failed_traces"] = _prune_unused_blobs(enriched)
             elif name == "behavior_traces" and traces_tbl is not None:
                 beh_enriched, beh_promoted = self._enrich_traces_with_metadata(
                     traces_tbl, leak_free=True
                 )
                 keep = [c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names] + beh_promoted
-                tables["behavior_traces"] = beh_enriched.select(keep)
+                tables["behavior_traces"] = _prune_unused_blobs(beh_enriched.select(keep))
+            elif name == "spans":
+                tables["spans"] = self._spans_for_quail(sql)
             elif name in TABLE_SCHEMAS:
                 tables[name] = self.read_arrow(name)
 

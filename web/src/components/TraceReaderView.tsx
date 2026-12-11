@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AnnotationItem, TraceDetail } from "../types";
+import { TaskId } from "./TaskId";
 import { TurnBlock } from "./TurnBlock";
 import { TurnSparkline } from "./TurnSparkline";
 
@@ -8,6 +9,8 @@ export function TraceReaderView({
   dataset,
   traceId,
   initialFocusTurn,
+  codeCursor,
+  onCodeStep,
   onBack,
   onOpenTrace,
   onStartCompare,
@@ -15,6 +18,8 @@ export function TraceReaderView({
   dataset: string;
   traceId: string;
   initialFocusTurn?: number | null;
+  codeCursor?: { label: string; index: number; total: number } | null;
+  onCodeStep?: (delta: number) => void;
   onBack: () => void;
   onOpenTrace: (id: string, focusTurn?: number) => void;
   onStartCompare: (left: string, right: string) => void;
@@ -47,11 +52,19 @@ export function TraceReaderView({
     setFocusTurn(initialFocusTurn ?? null);
     setComposingTurn(null);
     setNoteText("");
+    window.scrollTo({ top: 0 });
     void api.recordTraceView(dataset, traceId).catch(() => {
       // non-fatal
     });
     void load();
   }, [dataset, traceId, initialFocusTurn]);
+
+  useEffect(() => {
+    // Wait until the requested trace is on screen. Scrolling earlier finds the
+    // same turn number on the trace that is still showing and jumps to its note.
+    if (focusTurn == null || !detail || detail.trace_id !== traceId) return;
+    document.getElementById(`turn-${focusTurn}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [detail, focusTurn, traceId]);
 
   useEffect(() => {
     if (!showAllNotes) return;
@@ -114,11 +127,36 @@ export function TraceReaderView({
         <button className="btn btn-sm btn-ghost" onClick={onBack}>
           &larr; All traces
         </button>
+        {codeCursor && onCodeStep && (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={codeCursor.index <= 0}
+              onClick={() => onCodeStep(-1)}
+              title="Previous trace with this code"
+            >
+              &larr;
+            </button>
+            <span className="mono" style={{ fontSize: 12 }}>
+              {codeCursor.label} · {codeCursor.index + 1} of {codeCursor.total}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={codeCursor.index >= codeCursor.total - 1}
+              onClick={() => onCodeStep(1)}
+              title="Next trace with this code"
+            >
+              &rarr;
+            </button>
+          </span>
+        )}
         <span className="mono" style={{ fontWeight: 600, color: "var(--ink-em)" }}>
           {detail.trace_id}
         </span>
         <span className="mono muted">
-          {detail.task_id} · {detail.model} · {detail.outcome || "unknown"} · {detail.turn_count} turns ·{" "}
+          {detail.model} · {detail.outcome || "unknown"} · {detail.turn_count} turns ·{" "}
           {(detail.duration_ms / 1000).toFixed(1)} s · {detail.human_views} human · {detail.ai_review_count} AI
         </span>
         {detail.review_status === "uncoded" ? (
@@ -145,6 +183,11 @@ export function TraceReaderView({
           </button>
         )}
       </div>
+      {detail.task_id && (
+        <div style={{ margin: "-4px 0 12px", minWidth: 0 }}>
+          <TaskId taskId={detail.task_id} />
+        </div>
+      )}
 
       {/* Interactive turn sparkline */}
       <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 14 }}>
@@ -265,7 +308,7 @@ export function TraceReaderView({
           <details style={{ marginTop: 10 }}>
             <summary>Inspect compiled Quail AI.MAP query</summary>
             <pre className="code-block" style={{ marginTop: 8, fontSize: 11 }}>
-              {promptSql}
+              {promptSql.replace(/\{0\}[ \t]*\n+[ \t]*/g, "{0} ")}
             </pre>
           </details>
         </div>

@@ -930,3 +930,13 @@ details summary {
     padding-top: 16px;
   }
 }
+
+.run-bar-wait {
+  width: 28%;
+  animation: run-bar-slide 1.15s ease-in-out infinite;
+}
+
+@keyframes run-bar-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(380%); }
+}

@@ -135,12 +135,19 @@ export interface AxialCodeItem {
   trace_ids: string[];
 }
 
+export interface OpenCodeHit {
+  trace_id: string;
+  turn: number | null;
+}
+
 export interface OpenCodeSummary {
   raw_code: string;
   count: number;
   sample_trace_id: string;
   sample_turn: number | null;
   sample_explanation: string;
+  trace_ids?: string[];
+  hits?: OpenCodeHit[];
 }
 
 export interface ChartSpec {
@@ -164,11 +171,4 @@ export interface PinnedChart {
   sql: string;
   mosaic_spec: Record<string, unknown>;
   created_at: string;
-}
-
-export interface AgentChatResponse {
-  available: boolean;
-  session_id: string | null;
-  reply: string;
-  tool_calls: Array<{ tool: string; args: Record<string, unknown> }>;
 }

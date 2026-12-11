@@ -7,6 +7,12 @@ description: Write fast, cheap SQL and Quail AI-SQL queries over autopsy LanceDB
 
 Push every deterministic filter into plain SQL before invoking any `AI.*` function. DataFusion runs stored-column filters, regex predicates, JSON extraction, window functions, and joins on CPU at zero GPU cost and sends only surviving rows to Quail.
 
+## Explain every query
+
+The person watching the chat cannot see your thinking. Before each `ea_run_sql`, write one or two sentences naming the question this query answers. After the rows come back, write what they show. Then stop, or run one follow-up when a specific number is still missing.
+
+Send one query per turn. A batch of queries is a silent search. Three queries is a lot for one question. Past that, say what is still unknown.
+
 ## 1. Use Plain SQL and Regex First (0 GPU)
 
 Answer structural and lexical questions without any `AI.*` call whenever possible:
@@ -104,15 +110,35 @@ FROM failed_traces t;
 - **Parsing JSON from `AI.MAP`:** Put `AI.MAP` inside a subquery or CTE, then extract fields with `json_get_str(reply, 'code')` and `json_get_int(reply, 'turn')`.
 - **Inspect plan before big runs:** Run `dry_run=True` (`query.explain()`) to check `est. rows`, `est. time`, and KV pipelining before launching a large GPU sweep.
 
-## 6. `autopsy` Tables and Leakage Hygiene
+## 6. `autopsy` Tables
 
-| Table / View | Key columns | Use |
-| --- | --- | --- |
-| `traces` | `trace_id`, `task_id`, `model`, `outcome`, `reward`, `turn_count`, `tool_error_count`, `total_tokens`, `duration_ms`, `behavior_text`, `outcome_text`, `metrics_json` | General metadata, aggregations, and regex filters. |
-| `spans` | `span_id`, `trace_id`, `turn`, `kind`, `role`, `name`, `content`, `exit_code`, `is_error`, `duration_ms` | Deterministic tool-error, exit-code, and command-loop queries. |
-| `failed_traces` | Same as `traces`, filtered to `outcome = 'fail'` (use `outcome_text`) | Open coding and hypothesis discovery where grader output helps. |
-| `behavior_traces` | Same as `traces` (use `behavior_text`, stripped of grader reward/outcome fields) | Axial code application and precision/lift measurement without outcome leakage. |
-| `annotations` | `annotation_id`, `trace_id`, `turn`, `note_text`, `suggested_code` | Analyst margin notes. |
-| `codes` | `code_id`, `trace_id`, `state`, `raw_code`, `explanation`, `evidence_turn`, `review_status`, `is_active` | Open-coding results. |
-| `axial_codes` / `trace_axial_codes` | `axial_code_id`, `slug`, `name`, `definition`, `status` / `trace_id`, `axial_slug`, `confidence` | Active failure taxonomy and per-trace axial assignments. |
-| `trace_comparisons` | `left_trace_id`, `right_trace_id`, `task_id`, `structural_div_turn`, `semantic_div_turn`, `divergence_summary` | Pairwise divergence between matched `task_id` runs. |
+Every new agent chat starts with the dataset's exact columns. The main tables are:
+
+| Table | One row per | Key columns | Use |
+| --- | --- | --- | --- |
+| `spans` | message, tool call, or tool result | `trace_id`, `turn_number`, `seq`, `kind` (`system`, `user`, `assistant`, `thinking`, `tool_call`, `tool_result`), `name` (tool), `content`, `args_json`, `is_error`, `exit_code`, plus the trace's `model`, `task_id`, `domain` | Questions about individual messages or tool calls. Run AI calls here and roll up per trace. |
+| `traces` | run | `trace_id`, `task_id`, `model`, `outcome`, `reward`, `turn_count`, `tool_call_count`, `tool_error_count`, `behavior_text`, `outcome_text`, plus promoted metadata (for example `domain`, `persona`) | Plain-SQL filters and aggregations over runs. |
+| `behavior_traces` | run | `traces` without grader columns (no `outcome_text`, `reward`, or grader metadata) | AI judgments that need the whole run, including tool calls, without leaking the outcome. |
+| `trace_windows` | 4-turn slice of a run | `window_id`, `trace_id`, `model`, `task_id`, `start_turn`, `end_turn`, `window_text` | Finding the turn where a failure starts inside already-filtered traces. |
+| `annotations`, `codes`, `axial_codes`, `trace_axial_codes` | note, open code, axial code, trace-to-axial-code link | `trace_id`, `note_text`, `raw_code`, `slug`, `axial_slug` | Analyst notes and coding results. |
+
+Example (fraction of traces with at least one frustrated user message, per model):
+
+```sql
+SELECT model, COUNT(*) AS traces, SUM(CASE WHEN frustrated THEN 1 ELSE 0 END) AS frustrated_traces
+FROM (
+  SELECT trace_id, model,
+         BOOL_OR(AI.CLASSIFY(content, [
+           {'label': 'frustrated', 'description': 'complains, expresses anger or exasperation, sarcasm, or says the agent is unhelpful or repeating itself'},
+           {'label': 'neutral', 'description': 'asks, answers, gives details, follows instructions, states a limit, or thanks the agent'}
+         ]) = 'frustrated') AS frustrated
+  FROM spans
+  WHERE kind = 'user' AND LENGTH(content) > 0 AND content NOT LIKE '###%'
+  GROUP BY trace_id, model
+) t
+GROUP BY model;
+```
+
+Quail runs one GPU pass over the user messages (skipping duplicate texts) and rolls up per trace on CPU. Never join `spans` to `traces` under an AI call, because Quail's join filter can drop rows.
+
+Use `AI.CLASSIFY` with contrasting labels, not a bare `AI.IF`, for any per-message judgment that you roll up with `BOOL_OR`. On the 7,653 non-empty τ²-bench user messages, a bare `AI.IF('Is the user frustrated...?')` flagged 3,185 messages (42%), so 97% of traces had at least one flagged message. Adding six few-shot examples made it worse: 6,850 messages (89.5%) flagged, including plain answers like a name and ZIP code, and it ran slower (18.0s vs 10.9s) because Quail puts `{0}` first and re-reads the example text after every row. The two-label `AI.CLASSIFY` above flagged 160 messages (2.1%, 12.9% of traces) in 15.3s, and spot checks showed real complaints. Put short phrases that name what does not count in the label descriptions instead of few-shot examples.

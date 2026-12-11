@@ -1,4 +1,5 @@
 import type { TraceListResponse } from "../types";
+import { TaskId } from "./TaskId";
 import { TurnSparkline } from "./TurnSparkline";
 
 const REVIEW_LABELS: Record<string, string> = {
@@ -273,7 +274,11 @@ export function TracesView({
                     >
                       {row.trace_id}
                     </button>
-                    {row.task_id && <span className="mono muted">{row.task_id}</span>}
+                    {row.task_id && (
+                      <span style={{ flex: "1 1 100%", minWidth: 0 }}>
+                        <TaskId taskId={row.task_id} variant="text" />
+                      </span>
+                    )}
                     <span className="mono soft">· {row.model}</span>
                     {row.note_count > 0 && (
                       <span className="mono soft" style={{ fontSize: 11.5 }}>

@@ -850,18 +850,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             modal_state["logs"].append(text)
         return {"stopped": proc.returncode == 0, "output": text, "backend": executor.backend_mode}
 
-    @app.post("/api/v1/datasets/{dataset}/agent/chat")
-    async def agent_chat(dataset: str, request: Request, body: AgentChatRequest) -> dict[str, Any]:
-        ds = registry.get_dataset(dataset)
-        origin = str(request.base_url).rstrip("/")
-        return await agent.chat(
-            ds,
-            message=body.message,
-            session_id=body.session_id,
-            panel_path=body.panel_path,
-            server_origin=origin,
-        )
-
     @app.post("/api/v1/datasets/{dataset}/agent/chat/stream")
     async def agent_chat_stream(dataset: str, request: Request, body: AgentChatRequest) -> StreamingResponse:
         ds = registry.get_dataset(dataset)
