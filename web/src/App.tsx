@@ -53,6 +53,7 @@ export default function App() {
   const [liveStatus, setLiveStatus] = useState<string>("idle");
   const [codingBusy, setCodingBusy] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [reviewTick, setReviewTick] = useState(0);
   const [activeRun, setActiveRun] = useState<{
     run_id: string;
     run_type: string;
@@ -262,7 +263,10 @@ export default function App() {
       setRefreshTick((t) => t + 1);
     });
     es.addEventListener("axial_applied", () => setRefreshTick((t) => t + 1));
-    es.addEventListener("codes_reviewed", () => setRefreshTick((t) => t + 1));
+    es.addEventListener("codes_reviewed", () => {
+      setRefreshTick((t) => t + 1);
+      setReviewTick((t) => t + 1);
+    });
     es.addEventListener("traces_imported", () => setRefreshTick((t) => t + 1));
     es.addEventListener("chart_pinned", () => setRefreshTick((t) => t + 1));
     es.addEventListener("chart_unpinned", () => setRefreshTick((t) => t + 1));
@@ -693,6 +697,7 @@ export default function App() {
             <TraceReaderView
               dataset={dataset}
               traceId={openTraceId}
+              reloadKey={reviewTick}
               initialFocusTurn={focusTurn}
               codeCursor={
                 codeWalk && codeWalk.hits.length > 1
@@ -849,19 +854,30 @@ export default function App() {
                         ({oc.count})
                       </span>
                     </button>
-                    <button
-                      className="btn btn-sm"
-                      style={{
-                        flexShrink: 0,
-                        whiteSpace: "nowrap",
-                        height: 24,
-                        padding: "0 7px",
-                        fontSize: 11,
-                      }}
-                      onClick={() => void handleAcceptOpenCodeGroup(oc.raw_code)}
-                    >
-                      Accept
-                    </button>
+                    {(oc.accepted_count ?? 0) >= oc.count && oc.count > 0 ? (
+                      <span
+                        className="mono"
+                        style={{ flexShrink: 0, fontSize: 11, color: "var(--pass)", fontWeight: 600 }}
+                      >
+                        Accepted
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          flexShrink: 0,
+                          whiteSpace: "nowrap",
+                          height: 24,
+                          padding: "0 7px",
+                          fontSize: 11,
+                        }}
+                        onClick={() => void handleAcceptOpenCodeGroup(oc.raw_code)}
+                      >
+                        Accept
+                        {(oc.accepted_count ?? 0) > 0 ? ` ${oc.count - (oc.accepted_count ?? 0)}` : ""}
+                      </button>
+                    )}
                     <button
                       className="btn btn-sm btn-ghost"
                       title={`Reject "${oc.raw_code}" across all ${oc.count} traces`}

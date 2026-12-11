@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { AnnotationItem, TraceDetail } from "../types";
 import { TaskId } from "./TaskId";
@@ -14,12 +14,14 @@ export function TraceReaderView({
   onBack,
   onOpenTrace,
   onStartCompare,
+  reloadKey = 0,
 }: {
   dataset: string;
   traceId: string;
   initialFocusTurn?: number | null;
   codeCursor?: { label: string; index: number; total: number } | null;
   onCodeStep?: (delta: number) => void;
+  reloadKey?: number;
   onBack: () => void;
   onOpenTrace: (id: string, focusTurn?: number) => void;
   onStartCompare: (left: string, right: string) => void;
@@ -58,6 +60,15 @@ export function TraceReaderView({
     });
     void load();
   }, [dataset, traceId, initialFocusTurn]);
+
+  const skipReload = useRef(true);
+  useEffect(() => {
+    if (skipReload.current) {
+      skipReload.current = false;
+      return;
+    }
+    void load();
+  }, [reloadKey]);
 
   useEffect(() => {
     // Wait until the requested trace is on screen. Scrolling earlier finds the

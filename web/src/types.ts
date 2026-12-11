@@ -143,6 +143,7 @@ export interface OpenCodeHit {
 export interface OpenCodeSummary {
   raw_code: string;
   count: number;
+  accepted_count?: number;
   sample_trace_id: string;
   sample_turn: number | null;
   sample_explanation: string;

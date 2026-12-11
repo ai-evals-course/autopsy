@@ -872,6 +872,7 @@ class DatasetStore:
 
     def list_active_open_codes(self) -> list[dict[str, Any]]:
         by_trace = self._active_codes_by_trace()
+        reviews = self._reviews_by_trace()
         grouped: dict[str, dict[str, Any]] = {}
         for tid, r in by_trace.items():
             if r.get("state") != "coded" or not r.get("raw_code"):
@@ -882,6 +883,7 @@ class DatasetStore:
                 {
                     "raw_code": code,
                     "count": 0,
+                    "accepted_count": 0,
                     "sample_trace_id": tid,
                     "sample_turn": r.get("evidence_turn") or None,
                     "sample_explanation": r.get("explanation", ""),
@@ -890,6 +892,8 @@ class DatasetStore:
                 },
             )
             g["count"] += 1
+            if (reviews.get(tid) or {}).get("code_review_status") == "accepted":
+                g["accepted_count"] += 1
             g["trace_ids"].append(tid)
             g["hits"].append({"trace_id": tid, "turn": r.get("evidence_turn") or None})
         result = list(grouped.values())
