@@ -1,6 +1,6 @@
 # autopsy
 
-`autopsy` finds failure patterns in LLM and agent traces (recorded multi-turn runs). You load traces into a local [LanceDB](https://lancedb.com) database and read failed traces in a web viewer. You write notes on individual turns. `autopsy` turns your notes into [Quail](https://github.com/fsdatalab/quail) AI-SQL queries (SQL queries calling an LLM on table rows). Quail labels every remaining trace with open codes (short labels for single failures). Quail groups open codes into axial codes (named failure categories).
+`autopsy` is an interactive tool to help you find failure patterns in LLM agent traces. You read failed traces and write notes on individual turns in the UI. `autopsy` turns your notes into [Quail](https://github.com/fsdatalab/quail) queries over traces stored in [LanceDB](https://lancedb.com). Quail labels every remaining trace with open codes (i.e., short labels for single failures). `autopsy` groups open codes into axial codes (named failure categories). You can also chat with your Claude Code agent in `autopsy` to create interactive [Mosaic](https://idl.uw.edu/mosaic/) charts.
 
 ![Traces table with turn sparklines, open codes, and axial code filters](assets/traces.png)
 
