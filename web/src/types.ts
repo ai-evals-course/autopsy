@@ -123,6 +123,19 @@ export interface ComparePayload {
   semantic_div_turn: number;
 }
 
+export interface AxialCalibration {
+  raw_rate: number;
+  tpr: number | null;
+  tnr: number | null;
+  theta_hat: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  n_reviewed: number;
+  n_total: number;
+  calibratable: boolean;
+  calibration_note: string;
+}
+
 export interface AxialCodeItem {
   axial_code_id: string;
   slug: string;
@@ -133,6 +146,7 @@ export interface AxialCodeItem {
   proposed_by: string;
   trace_count: number;
   trace_ids: string[];
+  calibration?: AxialCalibration;
 }
 
 export interface OpenCodeHit {

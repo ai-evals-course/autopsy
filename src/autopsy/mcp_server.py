@@ -150,6 +150,13 @@ def ea_list_open_codes(dataset: str) -> str:
 
 
 @mcp.tool()
+def ea_list_axial_codes(dataset: str) -> str:
+    """List Axial Codes with trace counts and Rogan-Gladen calibrated prevalence from human reviews."""
+    ds = _registry.get_dataset(dataset)
+    return json.dumps({"dataset": dataset, "axial_codes": ds.list_axial_codes()}, indent=2)
+
+
+@mcp.tool()
 async def ea_propose_axial_codes(dataset: str) -> str:
     """Synthesize active open codes and notes into candidate Axial Codes."""
     ds = _registry.get_dataset(dataset)

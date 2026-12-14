@@ -167,72 +167,110 @@ export function AxialCodesView({
             <th>Axial Code</th>
             <th>Definition</th>
             <th>Open Codes Grouped</th>
-            <th>Status</th>
-            <th style={{ textAlign: "right" }}>Traces</th>
+            <th style={{ width: 92 }}>Status</th>
+            <th style={{ width: 185 }}>Prevalence</th>
+            <th style={{ width: 96, textAlign: "right" }}>Traces</th>
           </tr>
         </thead>
         <tbody>
           {items.length === 0 && (
             <tr>
-              <td colSpan={6} className="muted" style={{ padding: "18px 14px", fontSize: 13 }}>
+              <td colSpan={7} className="muted" style={{ padding: "18px 14px", fontSize: 13 }}>
                 No axial codes yet. Click <strong>Group open codes</strong> to cluster your open codes into
                 candidate failure themes, accept or merge them, then tag all traces.
               </td>
             </tr>
           )}
-          {items.map((item) => (
-            <tr key={item.axial_code_id}>
-              <td>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(item.axial_code_id)}
-                  onChange={(e) =>
-                    setSelected((prev) =>
-                      e.target.checked
-                        ? [...prev, item.axial_code_id]
-                        : prev.filter((x) => x !== item.axial_code_id),
+          {items.map((item) => {
+            const cal = item.calibration;
+            return (
+              <tr key={item.axial_code_id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(item.axial_code_id)}
+                    onChange={(e) =>
+                      setSelected((prev) =>
+                        e.target.checked
+                          ? [...prev, item.axial_code_id]
+                          : prev.filter((x) => x !== item.axial_code_id),
+                      )
+                    }
+                  />
+                </td>
+                <td>
+                  <div style={{ fontWeight: 600, color: "var(--ink-em)" }}>{item.name}</div>
+                </td>
+                <td style={{ fontSize: 13 }}>{item.definition}</td>
+                <td className="mono muted" style={{ fontSize: 12 }}>
+                  {item.open_codes.join(", ") || "—"}
+                </td>
+                <td>
+                  {item.status === "candidate" ? (
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={() => handleAccept(item.axial_code_id)}
+                    >
+                      Accept
+                    </button>
+                  ) : (
+                    <span className="chip active chip-static">active</span>
+                  )}
+                </td>
+                <td>
+                  {cal ? (
+                    cal.calibratable &&
+                    cal.theta_hat !== null &&
+                    cal.ci_low !== null &&
+                    cal.ci_high !== null ? (
+                      <span
+                        className="chip chip-pass chip-static mono"
+                        style={{ fontSize: 11, whiteSpace: "nowrap" }}
+                        title={
+                          `Calibrated prevalence (Rogan-Gladen): ${(cal.theta_hat * 100).toFixed(1)}% ` +
+                          `[95% CI ${(cal.ci_low * 100).toFixed(1)}–${(cal.ci_high * 100).toFixed(1)}%] · ` +
+                          `raw ${(cal.raw_rate * 100).toFixed(1)}% · ` +
+                          `TPR ${((cal.tpr ?? 0) * 100).toFixed(0)}% · ` +
+                          `TNR ${((cal.tnr ?? 0) * 100).toFixed(0)}% · ` +
+                          `${cal.n_reviewed} reviewed` +
+                          (cal.calibration_note ? ` · ${cal.calibration_note}` : "")
+                        }
+                      >
+                        {(cal.theta_hat * 100).toFixed(1)}% [{(cal.ci_low * 100).toFixed(1)}–{(cal.ci_high * 100).toFixed(1)}%]
+                      </span>
+                    ) : (
+                      <span
+                        className="mono muted"
+                        style={{ fontSize: 11.5, whiteSpace: "nowrap" }}
+                        title={cal.calibration_note}
+                      >
+                        {(cal.raw_rate * 100).toFixed(1)}% raw
+                      </span>
                     )
-                  }
-                />
-              </td>
-              <td>
-                <div style={{ fontWeight: 600, color: "var(--ink-em)" }}>{item.name}</div>
-              </td>
-              <td style={{ fontSize: 13 }}>{item.definition}</td>
-              <td className="mono muted" style={{ fontSize: 12 }}>
-                {item.open_codes.join(", ") || "—"}
-              </td>
-              <td>
-                {item.status === "candidate" ? (
+                  ) : (
+                    <span className="soft">—</span>
+                  )}
+                </td>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                   <button
-                    className="btn btn-sm btn-primary"
-                    onClick={() => handleAccept(item.axial_code_id)}
+                    className="btn btn-sm btn-ghost mono"
+                    onClick={() => onJumpToAxialFilter(item.slug)}
                   >
-                    Accept
+                    {item.trace_count} &rarr;
                   </button>
-                ) : (
-                  <span className="chip active chip-static">active</span>
-                )}
-              </td>
-              <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                <button
-                  className="btn btn-sm btn-ghost mono"
-                  onClick={() => onJumpToAxialFilter(item.slug)}
-                >
-                  {item.trace_count} &rarr;
-                </button>
-                <button
-                  className="btn btn-sm btn-ghost"
-                  disabled={busy}
-                  title={`Delete "${item.name}"`}
-                  style={{ marginLeft: 4, color: "var(--ink-soft)" }}
-                  onClick={() => void handleDeleteOne(item.axial_code_id, item.name)}
-                >
-                  &times;
-                </button>
-              </td>
-            </tr>
-          ))}
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    disabled={busy}
+                    title={`Delete "${item.name}"`}
+                    style={{ marginLeft: 4, color: "var(--ink-soft)" }}
+                    onClick={() => void handleDeleteOne(item.axial_code_id, item.name)}
+                  >
+                    &times;
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
 

@@ -143,7 +143,12 @@ class PromptCompiler:
         }
 
     def compile_axial_apply(self, axial_codes: list[dict[str, Any]]) -> str:
-        """Compile a single fused multi-AI.IF Quail query over open codes + evidence span windows."""
+        """Compile a single fused multi-AI.IF Quail query over open codes + evidence span windows.
+
+        Places `{0}` (`t.span_window`) first before each per-code instruction suffix so all
+        K active axial predicates share the same document KV prefix and avoid Quail template
+        errors when a code name or definition contains `{` characters.
+        """
         active = [a for a in axial_codes if a.get("status") == "active"]
         if not active:
             return "SELECT trace_id FROM coding_windows LIMIT 0;"
@@ -151,9 +156,10 @@ class PromptCompiler:
         preds = []
         for a in active:
             slug = a["slug"]
+            name = a["name"].replace("'", "''")
             desc = (a.get("definition") or a["name"]).replace("'", "''")
             preds.append(
-                f"       AI.IF(PROMPT('Does this trace window exhibit \"{a['name']}\" ({desc})? {{0}}', t.span_window)) AS ax_{slug}"
+                f"       AI.IF(PROMPT('{{0}} Does this trace window exhibit \"{name}\" ({desc})?', t.span_window)) AS ax_{slug}"
             )
         pred_sql = ",\n".join(preds)
         return f"SELECT t.trace_id,\n{pred_sql}\nFROM coding_windows t;"

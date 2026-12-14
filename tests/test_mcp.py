@@ -45,5 +45,24 @@ async def test_mcp_tools_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     ax = json.loads(await mcp_server.ea_propose_axial_codes("mcp-demo"))
     assert len(ax["axial_codes"]) >= 3
 
+    listed_ax = json.loads(mcp_server.ea_list_axial_codes("mcp-demo"))
+    assert listed_ax["dataset"] == "mcp-demo"
+    assert len(listed_ax["axial_codes"]) >= 3
+    expected_cal_keys = {
+        "raw_rate",
+        "tpr",
+        "tnr",
+        "theta_hat",
+        "ci_low",
+        "ci_high",
+        "n_reviewed",
+        "n_total",
+        "calibratable",
+        "calibration_note",
+    }
+    for item in listed_ax["axial_codes"]:
+        assert expected_cal_keys <= set(item["calibration"].keys())
+        assert item["calibration"]["n_total"] == 60
+
     applied = json.loads(await mcp_server.ea_apply_axial_codes("mcp-demo"))
     assert applied["links_written"] >= 1

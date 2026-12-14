@@ -124,6 +124,48 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     acc_traces = client.get("/d/swe-bench-qwen/traces.json?review_status=accepted").json()
     assert acc_traces["total_count"] >= bulk_acc.json()["updated"]
 
+    # Axial codes API exposes Rogan-Gladen calibration payload on every axial code
+    cal_keys = {
+        "raw_rate",
+        "tpr",
+        "tnr",
+        "theta_hat",
+        "ci_low",
+        "ci_high",
+        "n_reviewed",
+        "n_total",
+        "calibratable",
+        "calibration_note",
+    }
+    ax_before = client.get("/d/swe-bench-qwen/axial-codes.json")
+    assert ax_before.status_code == 200
+    ax_items = ax_before.json()["axial_codes"]
+    assert len(ax_items) >= 3
+    for item in ax_items:
+        assert cal_keys <= set(item["calibration"].keys())
+        assert item["calibration"]["n_total"] == 60
+
+    # Accept enough open-code groups (>=20 reviewed traces) to unlock calibrated CIs
+    assert client.post(
+        "/api/v1/datasets/swe-bench-qwen/codes/review",
+        json={"raw_code": "edits_test_skip", "status": "accepted"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/datasets/swe-bench-qwen/codes/review",
+        json={"raw_code": "wrong_file_edit", "status": "accepted"},
+    ).status_code == 200
+
+    ax_after = client.get("/d/swe-bench-qwen/axial-codes.json").json()["axial_codes"]
+    by_slug = {a["slug"]: a for a in ax_after}
+    cal_retry = by_slug["blind_retry_loop"]["calibration"]
+    assert cal_retry["calibratable"] is True
+    assert cal_retry["n_reviewed"] >= 20
+    assert 0.0 <= cal_retry["ci_low"] <= cal_retry["theta_hat"] <= cal_retry["ci_high"] <= 1.0
+
+    ax_csv = client.get("/d/swe-bench-qwen/axial-codes.csv")
+    assert ax_csv.status_code == 200
+    assert "calibration" in ax_csv.text
+
     # Without a Quail GPU backend connected, starting an AI-SQL run returns HTTP 503 (never simulates)
     if client.get("/api/health").json()["backend"] == "unconfigured":
         no_gpu = client.post("/api/v1/datasets/swe-bench-qwen/runs", json={"run_type": "open_code_uncoded"})

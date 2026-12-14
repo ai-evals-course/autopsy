@@ -14,6 +14,7 @@ import datafusion
 import lancedb
 import pyarrow as pa
 
+from autopsy.calibration import calibrate_dataset_axial_codes
 from autopsy.schemas import (
     ANNOTATIONS_SCHEMA,
     AXIAL_CODES_SCHEMA,
@@ -278,13 +279,13 @@ class DatasetStore:
             by_tid = {r["trace_id"]: r for r in rev_rows}
             for tid in targets:
                 if tid in by_tid:
-                    by_tid[tid]["code_review_status"] = "" if status == "dismissed" else status
+                    by_tid[tid]["code_review_status"] = status
                     by_tid[tid]["updated_at"] = now
                 else:
                     by_tid[tid] = {
                         "trace_id": tid,
                         "human_views": 0,
-                        "code_review_status": "" if status == "dismissed" else status,
+                        "code_review_status": status,
                         "updated_at": now,
                     }
             self._replace_table("trace_reviews", list(by_tid.values()))
@@ -909,7 +910,9 @@ class DatasetStore:
     # Axial Codes (CRUD, Merge, and Propagation)
     # -----------------------------------------------------------------------
 
-    def list_axial_codes(self, include_archived: bool = False) -> list[dict[str, Any]]:
+    def list_axial_codes(
+        self, include_archived: bool = False, *, include_calibration: bool = True
+    ) -> list[dict[str, Any]]:
         rows = self.read_rows("axial_codes")
         links = self.read_rows("trace_axial_codes")
         traces_by_axial: dict[str, list[str]] = {}
@@ -938,6 +941,17 @@ class DatasetStore:
                     "updated_at": r.get("updated_at", ""),
                 }
             )
+        if include_calibration and out:
+            cal_by_id = calibrate_dataset_axial_codes(
+                axial_codes=out,
+                traces=self.read_rows("traces"),
+                trace_axial_codes=links,
+                codes=self.read_rows("codes"),
+                trace_reviews=self.read_rows("trace_reviews"),
+                annotations=self.read_rows("annotations"),
+            )
+            for item in out:
+                item["calibration"] = cal_by_id[item["axial_code_id"]]
         out.sort(key=lambda x: (x["status"] != "active", -x["trace_count"], x["name"]))
         return out
 
@@ -1676,7 +1690,7 @@ class StoreRegistry:
                         ds = self.get_dataset(child.name)
                         traces_count = ds.table("traces").count_rows()
                         notes_count = ds.table("annotations").count_rows()
-                        axials = len(ds.list_axial_codes())
+                        axials = len(ds.list_axial_codes(include_calibration=False))
                         results.append(
                             {
                                 "slug": child.name,
@@ -1693,7 +1707,7 @@ class StoreRegistry:
                         "slug": slug,
                         "trace_count": ds.table("traces").count_rows(),
                         "note_count": ds.table("annotations").count_rows(),
-                        "axial_code_count": len(ds.list_axial_codes()),
+                        "axial_code_count": len(ds.list_axial_codes(include_calibration=False)),
                         "url": f"/d/{slug}/traces",
                     }
                 )
