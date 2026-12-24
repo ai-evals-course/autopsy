@@ -1,40 +1,42 @@
 # autopsy
 
-`autopsy` is an interactive tool to help you find failure patterns in LLM agent traces. You read failed traces and write notes on individual turns in the UI. `autopsy` turns your notes into [Quail](https://github.com/fsdatalab/quail) queries over traces stored in [LanceDB](https://lancedb.com). Quail labels every remaining trace with open codes (i.e., short labels for single failures). `autopsy` groups open codes into axial codes (named failure categories). You can also chat with your Claude Code agent in `autopsy` to create interactive [Mosaic](https://idl.uw.edu/mosaic/) charts.
+Autopsy helps you read agent traces, annotate evidence and check recurring failure patterns. You can complete a review locally on CPU. Codex and Claude Code can suggest patterns and investigate the evidence. [Quail](https://github.com/fsdatalab/quail) can apply labels at scale.
 
 ![Traces table with turn sparklines, open codes, and axial code filters](assets/traces.png)
 
 ## Quickstart
 
-You need Python 3.12+, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+. Clone the repository, install dependencies, build the web viewer, and run the demo:
+You need Python 3.12, [`uv`](https://docs.astral.sh/uv/), and Node.js 18+. Clone the repository, install dependencies, build the web viewer, and run the demo:
 
 ```bash
 git clone https://github.com/ai-evals-course/autopsy.git
 cd autopsy
 ./tools/install.sh
-cd web && npm install && npm run build && cd ..
 uv run --no-sync autopsy demo
 ```
 
 `autopsy demo` downloads 834 paired traces from [`AgentSuite/tau2-bench-trajectories`](https://huggingface.co/datasets/AgentSuite/tau2-bench-trajectories) (278 Airline, Retail, and Telecom tasks across GPT-5, Claude 4.5 Sonnet, and Gemini 2.5 Pro). Pass `--source dtap`, `--source resolvebench`, or `--source wildclawbench` to load a different public benchmark. The demo opens the web viewer at `http://127.0.0.1:8420`.
 
-`tools/install.sh` installs a prebuilt Rust wheel for Quail. Run `./tools/install.sh --compile` to build Quail from source.
+`tools/install.sh` builds the viewer and installs the locked CPU environment. Use `uv run --no-sync autopsy demo --offline-synthetic --dataset tutorial` for 60 practice traces without a download. Use `./tools/install.sh --gpu` for local Quail or `./tools/install.sh --compile` for a source build.
 
 ## Workflow
 
-1. **Read traces and write notes.** Open any failed trace in the web viewer to inspect turns, tool calls, and exit codes. Click `+ Note` beside a turn to record a failure you spot.
+1. **Start a review.** Click **Review 10 varied traces**. Autopsy draws unreviewed cases from across the filtered dataset and cycles through available domains, models and outcomes. **Sample settings** lets you change the size and seed, draw uniformly at random, review unannotated traces or find outliers by turn count, duration and tool errors. Varied samples help discover patterns. Record the sample method before reporting a rate.
+2. **Read and annotate.** Use **Blind review** to hide prior labels, notes, model and outcome. Select evidence or use **+ Note** in the left margin. Link any earlier constraint or later consequence. Record observations, suspicions and missing information separately. A short label for a behavior is an *open code*. Press Ctrl/⌘+Enter to save. The tab keeps unfinished drafts in session storage. Saving a note leaves labels unchanged. Only **Use as Quail example** includes a note in future coding prompts.
 
 ![Trace reader with turn-aligned notes and open code](assets/trace-reader.png)
 
-2. **Compare paired traces.** Select two traces from the same task to inspect shared opening turns side by side. The compare view highlights the first turn where the two models diverge.
+3. **Check the evidence.** Use J/K for traces, U/Shift+U for unreviewed traces, [ and ] for turns, P/N for notes and A to annotate the focused turn. **Find similar** opens the best matching turn from another trace. It ranks errors from the same tool first, then uses shared terms and tool names. Check the match yourself. **Compare with success** opens another run of the same task. You can also select two rows. A structural difference locates a change in actions. Confirm the goals and initial conditions before interpreting it.
 
 ![Side-by-side compare view showing shared turns and the first divergent turn](assets/compare.png)
 
-3. **Run open coding and axial coding.** `autopsy` compiles your notes into Quail `AI.IF`, `AI.CLASSIFY`, and `AI.MAP` queries over 4-turn windows and hides grader labels (pass or fail) from the LLM. Review the generated open codes, group open codes into axial codes, and filter traces by axial code, model, or turn count.
+4. **Group notes.** Open **Axial Codes → Group notes**. A named category grouping related observations is an *axial code*. Define what counts and give a near miss. Selected notes tag their traces as human examples. Edit a definition or merge overlapping categories. **More → Split** moves selected examples into a new category. **Discovery** shows first appearances of human labels in batches of ten reviewed traces. A plateau can reflect task mix or sparse labeling. **Suggest from labels** creates one candidate per distinct machine label.
+5. **Challenge a category.** Use **Find counterexamples** to inspect tagged successes and similar untagged cases. **Validate labels** draws a separate blind sample from tagged and untagged traces. Record Match, Doesn’t match or Unsure. Change the seed under **Review settings** for another sample. **Export evidence** includes trace IDs, notes, outcomes and tag sources. Handle exports as private data.
+6. **Interpret the counts.** Autopsy compares the latest validation per trace against the tag recorded at decision time. Definition changes start a new round. Prior judgments remain in the full export. Checks include human examples and may overlap discovery. Use independent held-out tasks to evaluate a classifier. Balanced checks alone cannot estimate prevalence or recall. **More → Estimate frequency** draws a separate uniform sample. The final screen gives an approximate Wilson interval for independent cases or bounds on the observed sample when decisions remain uncertain. **Inspect potential misses** ranks untagged cases for discovery.
 
 ![Axial codes table and cross-filtered charts](assets/axial-codes.png)
 
-4. **Build charts with Claude Code.** Ask Claude Code to create interactive [Mosaic](https://idl.uw.edu/mosaic/) charts in the **Dashboard** tab. Drag chart cards onto the dashboard to pin and reorder charts.
+7. **Explore findings.** Use the **Dashboard & Agent** tab to inspect charts. Codex and Claude Code can generate [Mosaic](https://idl.uw.edu/mosaic/) previews. Drag chart cards onto the dashboard to pin and reorder charts.
 
 ![Dashboard tab with agent chat and pinned Mosaic charts](assets/dashboard.png)
 
@@ -77,22 +79,39 @@ Forward port `50051` to your laptop over SSH or Tailscale. Point `autopsy` at th
 uv run --no-sync autopsy serve --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a3b-fp8
 ```
 
-## Use the Claude Code Plugin
+## Use an assistant
 
-Launch Claude Code with the repository path to load the `autopsy` MCP server (Model Context Protocol server), slash commands (`/ea:import`, `/ea:code`, `/ea:axial`, `/ea:query`), and skills (`error-analysis`, `quail-sql-traces`):
+**Manual** keeps review local. Select an assistant in **Dashboard & Agent** or **Optional assistant** in the category editor. Sending a request lets the local CLI share selected dataset content with its provider. Review drafts before applying them. The viewer keeps separate chats per tab, dataset and provider. Start a new chat after restarting the server.
+
+**Codex** uses your installed CLI and [Codex App Server](https://developers.openai.com/codex/app-server/). Run `codex login` and choose ChatGPT with an eligible subscription. Check `codex login status`. The browser integration requires a ChatGPT account and does not fall back to API keys. Your plan limits and local CLI policies apply.
+
+**Claude Code** uses the local `claude` CLI. Complete the CLI sign-in before selecting it. Autopsy uses streaming print mode and resumes the local session.
+
+Serve on loopback only. Treat the server as a single-user local application. Browser assistants receive dataset-scoped MCP tools for reading, SQL and chart previews. The viewer reserves changes and GPU actions for the reviewer. Local CLI configuration, plugins and permissions remain part of your trust boundary.
+
+### Terminal workflows
+
+Both CLIs share the [error-analysis skill](skills/error-analysis/SKILL.md). Run from the checkout after installation. Connect the local Model Context Protocol (MCP) server once for Codex.
 
 ```bash
-claude --plugin-dir /path/to/autopsy
+codex mcp add autopsy -- "$PWD/.venv/bin/autopsy-mcp"
+codex
 ```
 
-Claude Code shares the local LanceDB database and pushes live charts or trace views into any open web viewer tab.
+Use `$error-analysis` in Codex. Launch the Claude plugin with `claude --plugin-dir "$PWD"`. Both use `~/.autopsy` by default. Set `AUTOPSY_STORAGE_URI` to the same absolute storage path for both processes if you use custom storage. Set `AUTOPSY_URL` to the viewer origin for live chart previews. Terminal mode exposes additional tools including writes, imports and GPU runs. Set `AUTOPSY_DATASET` to a single dataset slug in the MCP environment to restrict the tool set to browser mode.
 
 ## Export Data
 
 Every dataset view exposes `.json`, `.csv`, `.jsonl`, and `.parquet` URLs (inspired by [Datasette](https://datasette.io)):
 
 - `/d.json` — datasets
-- `/d/{dataset}/traces.json?outcome=fail` — filtered traces
+- `/d/{dataset}/assessments.csv` — full human decision history including seed, filters, definition and tag source
+- `/d/{dataset}/findings/{category_id}.json` — evidence for the current definition
+- `/d/{dataset}/traces.json?outcome=fail&export=true` — all matching traces. JSON otherwise pages by 100. CSV, JSONL and Parquet export all matches by default
 - `/d/{dataset}/traces/{trace_id}.json` — turns, spans, notes, open code, and axial codes
 - `/d/{dataset}/compare/{left_id}/{right_id}.json` — paired trace diff
 - `/d/{dataset}/axial-codes.json`, `/d/{dataset}/open-codes.json`, `/d/{dataset}/charts.json`, `/d/{dataset}/sql.json?sql=...`
+
+## Benchmark the viewer
+
+Run `python tools/benchmark_review.py --chromium /path/to/chromium` with Playwright installed. Use a disposable loopback server on port 8420 with the default τ²-bench dataset and `autopsy demo --source resolvebench --dataset resolve --seed-only`. The benchmark records views, writes a temporary note on a fixed public case and removes the note after each run. It measures automated interactions, excluding human reading and deliberation. Its retrieval check looks for an exact tool error at the suggested turn. Evaluate category quality separately with independent human labels.
