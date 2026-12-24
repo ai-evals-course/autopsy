@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, costPreview } from "../api";
 import type { ComparePayload } from "../types";
 import { TaskId } from "./TaskId";
 import { TurnBlock } from "./TurnBlock";
@@ -17,6 +17,7 @@ export function CompareView({
   onBack: () => void;
 }) {
   const [data, setData] = useState<ComparePayload | null>(null);
+  const [error, setError] = useState("");
   const [runningDiv, setRunningDiv] = useState(false);
 
   const load = async () => {
@@ -25,26 +26,54 @@ export function CompareView({
   };
 
   useEffect(() => {
-    void load();
+    void load().catch((e) => setError(String(e)));
   }, [dataset, leftId, rightId]);
 
   const handleRunSemantic = async () => {
     setRunningDiv(true);
     try {
+      const preview = await api.runSemanticDivergence(dataset, leftId, rightId, true);
+      if (!confirm(`Send selected turns from both traces to Quail? ${costPreview(preview)}`)) return;
       await api.runSemanticDivergence(dataset, leftId, rightId);
       await load();
+    } catch (e) {
+      setError(String(e));
     } finally {
       setRunningDiv(false);
     }
   };
 
+  if (!data && error)
+    return (
+      <p role="alert">
+        {error}{" "}
+        <button className="btn" onClick={onBack}>
+          Back
+        </button>
+      </p>
+    );
   if (!data) return <p className="muted">Loading comparison…</p>;
 
-  const divTurn = data.structural_div_turn;
+  const paired = data.left.task_id && data.left.task_id === data.right.task_id;
+  const divTurn = paired ? data.structural_div_turn : 0;
+  const sides = [data.left, data.right];
+  const turns = sides.map((tr) => new Map(tr.turns.map((t) => [t.turn, t])));
+  const numbers = [...new Set(sides.flatMap((tr) => tr.turns.map((t) => t.turn)))].sort((a, b) => a - b);
+  function jump(turn: number) {
+    document.getElementById(`pair-${turn}`)?.scrollIntoView({ block: "start" });
+  }
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+          marginBottom: 14,
+        }}
+      >
         <button className="btn btn-sm btn-ghost" onClick={onBack}>
           &larr; Back
         </button>
@@ -52,24 +81,51 @@ export function CompareView({
           Compare {data.left.trace_id} vs. {data.right.trace_id}
         </h2>
         <div style={{ flex: 1 }} />
-        <button className="btn btn-sm btn-primary" disabled={runningDiv} onClick={handleRunSemantic}>
-          {runningDiv ? "Running Quail AI.MAP…" : "Run Quail Semantic Divergence"}
+        {!!divTurn && (
+          <button className="btn btn-sm" onClick={() => jump(divTurn)}>
+            Jump to T{divTurn} ↓
+          </button>
+        )}
+        <button className="btn btn-sm" disabled={runningDiv} onClick={handleRunSemantic}>
+          {runningDiv ? "Running Quail AI.MAP…" : "Compare with Quail"}
         </button>
       </div>
 
       <div className="callout info" style={{ marginBottom: 16 }}>
-        <div className="mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--teal)", marginBottom: 4 }}>
-          QUAIL SEMANTIC DIVERGENCE · SPLITS AT TURN {divTurn}
+        <div
+          className="mono"
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            color: "var(--teal)",
+            marginBottom: 4,
+          }}
+        >
+          {data.left.task_id !== data.right.task_id || !data.left.task_id
+            ? "No shared task ID · Compare manually"
+            : divTurn
+              ? `First structural difference · T${divTurn}`
+              : "No structural difference detected"}
         </div>
-        {data.semantic_divergence ||
-          `Structural alignment shows Turns 1–${Math.max(1, divTurn - 1)} match and the two traces diverge at Turn ${divTurn}. Click "Run Quail Semantic Divergence" for a 1-sentence Quail AI.MAP summary.`}
+        {data.semantic_divergence ? (
+          <span>AI suggestion · {data.semantic_divergence}</span>
+        ) : (
+          "Alignment compares roles, tool calls and exit codes. A difference alone does not establish a mistake."
+        )}
+        {error && <p role="alert">{error}</p>}
       </div>
 
       <div className="compare-grid">
-        {[data.left, data.right].map((tr, idx) => (
+        {sides.map((tr, idx) => (
           <div key={tr.trace_id}>
             <div className="filter-box" style={{ marginBottom: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
                 <span className="mono" style={{ fontWeight: 600, color: "var(--ink-em)" }}>
                   {idx === 0 ? "LEFT" : "RIGHT"} · {tr.trace_id} · {tr.model}
                 </span>
@@ -81,22 +137,33 @@ export function CompareView({
                 <TaskId taskId={tr.task_id} variant="text" />
                 {" · "}
                 {(tr.duration_ms / 1000).toFixed(1)} s · {tr.turn_count} turns ·{" "}
-                <strong style={{ color: "var(--teal)" }}>diverges at T{divTurn}</strong>
+                {!!divTurn && <strong style={{ color: "var(--teal)" }}>differs at T{divTurn}</strong>}
               </div>
-              <TurnSparkline segments={tr.span_timeline} divergenceTurn={divTurn} />
+              <TurnSparkline segments={tr.span_timeline} divergenceTurn={divTurn} onSelectTurn={jump} />
             </div>
-
-            {tr.turns.map((turn) => {
-              const role =
-                turn.turn < divTurn
-                  ? "shared"
-                  : turn.turn === divTurn
-                    ? "divergence-start"
-                    : "diverged";
-              return <TurnBlock key={turn.turn} turn={turn} compareRole={role} />;
-            })}
           </div>
         ))}
+        {numbers.flatMap((n) =>
+          turns.map((byTurn, side) => {
+            const turn = byTurn.get(n);
+            const role = !paired
+              ? undefined
+              : !divTurn || n < divTurn
+                ? "shared"
+                : n === divTurn
+                  ? "divergence-start"
+                  : "diverged";
+            return (
+              <div key={`${side}-${n}`} id={side === 0 ? `pair-${n}` : undefined}>
+                {turn ? (
+                  <TurnBlock turn={turn} compareRole={role} idPrefix={`side-${side}`} />
+                ) : (
+                  <span className="muted">No turn {n}</span>
+                )}
+              </div>
+            );
+          }),
+        )}
       </div>
     </div>
   );

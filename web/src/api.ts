@@ -1,5 +1,6 @@
 import type {
   AnnotationItem,
+  ReviewQueue,
   AxialCodeItem,
   ChartSpec,
   ComparePayload,
@@ -18,7 +19,39 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+type Estimate = {estimated_tokens:number; estimated_usd:number};
+
+export function costPreview(estimate: Estimate) {
+  return `Rough input estimate · ${estimate.estimated_tokens.toLocaleString()} tokens. Compute ~$${estimate.estimated_usd.toFixed(5)} assuming 125k tokens/s at $3.10/h. Excludes startup, output and repeated label calls. Actual charges vary.`;
+}
+
 export const api = {
+  draft: async(dataset:string,provider:string,message:string,signal:AbortSignal):Promise<string>=>{
+      const response = await fetch(
+        `/api/v1/datasets/${dataset}/agent/chat/stream`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: signal,
+          body: JSON.stringify({ provider, message }),
+        },
+      );
+      if (!response.ok) throw new Error(await response.text());
+      const events = (await response.text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      const failure = events.find((e) => e.type === "error");
+      if (failure || !events.some((e) => e.type === "done"))
+        throw new Error(failure?.error || "Interrupted draft");
+      return (
+        events
+          .filter((e) => e.type === "delta")
+          .map((e) => e.text)
+          .join("")
+          .trim()
+      );
+  },
   getHealth: () =>
     req<{
       status: string;
@@ -115,7 +148,9 @@ export const api = {
       open_code_state?: string;
       review_status?: string;
       q?: string;
+      offset?: number;
     },
+    signal?: AbortSignal,
   ) => {
     const sp = new URLSearchParams();
     if (params.outcome && params.outcome !== "all") sp.set("outcome", params.outcome);
@@ -124,8 +159,9 @@ export const api = {
     if (params.open_code_state && params.open_code_state !== "all") sp.set("open_code_state", params.open_code_state);
     if (params.review_status && params.review_status !== "all") sp.set("review_status", params.review_status);
     if (params.q?.trim()) sp.set("q", params.q.trim());
+    if (params.offset) sp.set("offset", String(params.offset));
     const qs = sp.toString();
-    return req<TraceListResponse>(`/d/${dataset}/traces.json${qs ? `?${qs}` : ""}`);
+    return req<TraceListResponse>(`/d/${dataset}/traces.json${qs ? `?${qs}` : ""}`, { signal });
   },
 
   recordTraceView: (dataset: string, traceId: string) =>
@@ -148,11 +184,12 @@ export const api = {
   compareTraces: (dataset: string, leftId: string, rightId: string) =>
     req<ComparePayload>(`/d/${dataset}/compare/${leftId}/${rightId}.json`),
 
-  runSemanticDivergence: (dataset: string, leftId?: string, rightId?: string) => {
+  runSemanticDivergence: (dataset: string, leftId?: string, rightId?: string,dry=false) => {
     const sp = new URLSearchParams();
+    if(dry)sp.set("dry_run","true");
     if (leftId) sp.set("left_id", leftId);
     if (rightId) sp.set("right_id", rightId);
-    return req<{ comparisons: Array<{ divergence_summary: string }> }>(
+    return req<Estimate & { comparisons: Array<{ divergence_summary: string }> }>(
       `/api/v1/datasets/${dataset}/compare/divergence?${sp.toString()}`,
       { method: "POST" },
     );
@@ -161,11 +198,34 @@ export const api = {
   listAnnotations: (dataset: string) =>
     req<{ annotations: AnnotationItem[] }>(`/d/${dataset}/annotations.json`),
 
-  addAnnotation: (dataset: string, traceId: string, noteText: string, turnNumber = 0) =>
+  addAnnotation: (dataset: string, traceId: string, noteText: string, turnNumber = 0, quoted_excerpt = "", suggested_code = "", is_exemplar = false, related_turns:number[] = [], related_notes:string[] = []) =>
     req<AnnotationItem>(`/api/v1/datasets/${dataset}/annotations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ trace_id: traceId, note_text: noteText, turn_number: turnNumber }),
+      body: JSON.stringify({ trace_id: traceId, note_text: noteText, turn_number: turnNumber, quoted_excerpt, suggested_code, is_exemplar, related_turns,related_notes }),
+    }),
+
+  editAnnotation: (dataset: string, id: string, patch: Partial<AnnotationItem>) =>
+    req<AnnotationItem>(`/api/v1/datasets/${dataset}/annotations/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    }),
+
+  discovery: (dataset:string) =>
+    req<{reviewed:number;labeled:number;labels:[string,number][];windows:Array<{traces:number;new_labels:string[]}>}>(`/d/${dataset}/discovery.json`),
+
+  queue: (dataset: string, body: object) =>
+    req<ReviewQueue>(`/api/v1/datasets/${dataset}/queue`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }),
+
+  assess: (dataset: string, body: object) =>
+    req(`/api/v1/datasets/${dataset}/assessments`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }),
+
+  createCategory: (dataset: string, body: object) =>
+    req<AxialCodeItem>(`/api/v1/datasets/${dataset}/axial-codes`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     }),
 
   deleteAnnotation: (dataset: string, annotationId: string) =>
@@ -176,11 +236,11 @@ export const api = {
       `/api/v1/datasets/${dataset}/prompt-preview`,
     ),
 
-  startOpenCoding: (dataset: string, runType: "open_code_uncoded" | "open_code_refresh" = "open_code_uncoded") =>
-    req<{ run_id: string }>(`/api/v1/datasets/${dataset}/runs`, {
+  startOpenCoding: (dataset: string, runType: "open_code_uncoded" | "open_code_refresh" = "open_code_uncoded", dry_run = false) =>
+    req<Estimate & { run_id: string; total_rows: number; estimated_tokens: number; windows: number; status: string }>(`/api/v1/datasets/${dataset}/runs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ run_type: runType }),
+      body: JSON.stringify({ run_type: runType, dry_run }),
     }),
 
   getActiveRun: (dataset: string) =>
@@ -238,8 +298,8 @@ export const api = {
       body: JSON.stringify({ source_ids: sourceIds }),
     }),
 
-  applyAxialCodes: (dataset: string) =>
-    req<{ links_written: number }>(`/api/v1/datasets/${dataset}/axial-codes/apply`, { method: "POST" }),
+  applyAxialCodes: (dataset: string,dry=false) =>
+    req<Estimate & { links_written: number }>(`/api/v1/datasets/${dataset}/axial-codes/apply?dry_run=${dry}`, { method: "POST" }),
 
   deleteAxialCode: (dataset: string, id: string) =>
     req<{ deleted: boolean; axial_code_id: string }>(`/api/v1/datasets/${dataset}/axial-codes/${id}`, {
@@ -270,5 +330,5 @@ export const api = {
   unpinChart: (dataset: string, slug: string) =>
     req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/charts/${slug}`, { method: "DELETE" }),
 
-  agentStatus: () => req<{ claude_cli_available: boolean; claude_path: string | null; mcp_available: boolean }>("/api/v1/agent/status"),
+  agentStatus: () => req<{ codex_cli_available:boolean; claude_cli_available: boolean; claude_path: string | null; mcp_available: boolean }>("/api/v1/agent/status"),
 };

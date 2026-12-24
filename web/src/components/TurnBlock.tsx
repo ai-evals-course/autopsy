@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { TurnItem } from "../types";
 import { MarkdownView } from "./MarkdownView";
 
@@ -30,13 +30,14 @@ function compactArgs(raw: string): string {
   }
 }
 
-export function TurnBlock({
-  turn,
+export const TurnBlock = memo(function TurnBlock({
+  turn, idPrefix="",
   highlighted,
   compareRole,
   showInlineEvidenceTag = true,
 }: {
   turn: TurnItem;
+  idPrefix?:string;
   highlighted?: boolean;
   compareRole?: "shared" | "divergence-start" | "diverged";
   showInlineEvidenceTag?: boolean;
@@ -74,12 +75,12 @@ export function TurnBlock({
     .join(" ");
 
   return (
-    <article className={cls} id={`turn-${turn.turn}`}>
+    <article className={cls} id={`${idPrefix}turn-${turn.turn}`}>
       <div className="turn-header">
         {compareRole === "divergence-start" && (
           <span className="chip active chip-static">DIVERGENCE STARTS HERE</span>
         )}
-        {compareRole === "shared" && <span className="chip chip-static">shared turn</span>}
+        {compareRole === "shared" && <span className="chip chip-static">same action structure</span>}
         <span className={`role-pill ${isUser ? "role-pill-user" : "role-pill-agent"}`}>
           {isUser ? "User" : onlyTools ? "Agent · Tool" : "Agent"}
         </span>
@@ -179,7 +180,9 @@ export function TurnBlock({
               ) : (
                 !isShortInline &&
                 sp.args_json &&
-                sp.args_json !== "{}" && <pre className="tool-body">{sp.args_json}</pre>
+                sp.args_json !== "{}" && (sp.args_json.length > 600 ?
+                  <details><summary>Show arguments · {sp.args_json.length.toLocaleString()} characters</summary>
+                  <pre className="tool-body">{sp.args_json}</pre></details> : <pre className="tool-body">{sp.args_json}</pre>)
               )}
             </div>
           );
@@ -194,7 +197,10 @@ export function TurnBlock({
                   {sp.is_error ? `exit ${sp.exit_code || 1}` : "ok"}
                 </span>
               </div>
-              <pre className="tool-body">{sp.content}</pre>
+              {sp.content.length > 600 ? <details>
+                <summary>Show result · {sp.content.length.toLocaleString()} characters</summary>
+                <pre className="tool-body">{sp.content}</pre>
+              </details> : <pre className="tool-body">{sp.content}</pre>}
             </div>
           );
         }
@@ -215,4 +221,4 @@ export function TurnBlock({
       })}
     </article>
   );
-}
+});

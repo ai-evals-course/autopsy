@@ -1,3 +1,4 @@
+import { Provider, ProviderHint, useProvider } from "./Provider";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { ChartSpec, PinnedChart } from "../types";
@@ -37,6 +38,7 @@ interface ChatMsg {
   tools?: ToolCall[];
   status?: string;
   streaming?: boolean;
+  edited?: string;
 }
 
 const MIME_DRAFT_CHART = "application/x-autopsy-draft-chart";
@@ -63,12 +65,27 @@ export function DashboardView({
   const [defaultCharts, setDefaultCharts] = useState<Record<string, ChartSpec>>({});
   const [dropActive, setDropActive] = useState(false);
 
-  // Local Claude Code streaming chat state
-  const [claudeAvailable, setClaudeAvailable] = useState<boolean | null>(null);
+  const agent = useProvider();
+  const [sending, setSending] = useState(false);
+  const key = `autopsy:chat:${dataset}:${agent.provider}`;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [loaded, setLoaded] = useState("");
+  useEffect(()=>{
+    const saved = JSON.parse(sessionStorage.getItem(key) || "{}");
+    setSessionId(saved.id || null);
+    setMessages((saved.messages || []).map((m:ChatMsg)=>({...m,streaming:false,status:undefined})));
+    setLoaded(key);
+    return ()=>abortRef.current?.abort();
+  },[key]);
+  useEffect(()=>{
+    if (loaded===key && !sending) {
+      try {sessionStorage.setItem(key,JSON.stringify({id:sessionId,messages:messages.slice(-50)}));}
+      catch {sessionStorage.removeItem(key);}
+    }
+  },[key, loaded, sessionId, messages, sending]);
   const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
+  const [editing,setEditing]=useState("");
   const [liveElapsed, setLiveElapsed] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -122,10 +139,6 @@ export function DashboardView({
   }, [dataset]);
 
   useEffect(() => {
-    void api.agentStatus().then((st) => setClaudeAvailable(st.claude_cli_available)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, draftCharts.length, sqlProgress?.rows_done, sqlProgress?.status]);
 
@@ -141,7 +154,7 @@ export function DashboardView({
 
   const sendMessage = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
-    if (!text || sending) return;
+    if (!text || sending || !agent.enabled || loaded !== key) return;
     setInput("");
     setSending(true);
 
@@ -160,7 +173,7 @@ export function DashboardView({
       const resp = await fetch(`/api/v1/datasets/${dataset}/agent/chat/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, session_id: sessionId, panel_path: currentUrl }),
+        body: JSON.stringify({ provider:agent.provider, message: text, session_id: sessionId, panel_path: currentUrl }),
         signal: controller.signal,
       });
       if (!resp.ok || !resp.body) {
@@ -276,8 +289,10 @@ export function DashboardView({
         );
       }
     } finally {
-      abortRef.current = null;
-      setSending(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSending(false);
+      }
     }
   };
 
@@ -345,17 +360,15 @@ export function DashboardView({
 
   return (
     <div className="dashboard-split">
-      {/* Left column: Full-height streaming Claude Code chat */}
+
       <section className="chat-pane">
         <div className="chat-header">
           <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
             Agent
           </h3>
-          <span className="soft mono" style={{ fontSize: 11 }}>
-            Claude Code
-          </span>
+          <Provider agent={agent} disabled={sending}/>
           <div style={{ flex: 1 }} />
-          {sessionId && (
+          {messages.length > 0 && (
             <button
               className="btn btn-sm btn-ghost"
               onClick={() => {
@@ -369,30 +382,24 @@ export function DashboardView({
           )}
         </div>
 
-        {claudeAvailable === false ? (
-          <div className="chat-feed">
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              No local <code>claude</code> CLI was found on this machine. Run Claude Code in a
-              terminal with the plugin directory to generate Mosaic charts into this view:
-            </p>
-            <pre className="code-block" style={{ fontSize: 11.5 }}>
-              {`AUTOPSY_URL="${window.location.origin}" claude --plugin-dir /path/to/autopsy`}
-            </pre>
-          </div>
+        {!agent.enabled ? (
+          <div className="chat-feed"><p className="muted"><ProviderHint agent={agent}/></p></div>
         ) : (
           <>
             <div className="chat-feed">
-              {messages.length === 0 && draftCharts.length === 0 && (
+              {messages.length === 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 2px" }}>
                   <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                    Ask Claude about <code>{dataset}</code> — inspect traces, run SQL, or generate
-                    Mosaic charts and drag them onto the dashboard on the right.
+                    <ProviderHint agent={agent}/> Your account limits apply. Requests can make several tool calls.
                   </p>
                   <div className="chip-row">
                     {[
+                      "Group my notes by observed behavior and cite turns",
+                      "Find counterexamples to my categories",
+                      "Summarize findings with evidence and uncertainty",
                       "Summarize failure rates by model",
                       "Chart turn count distribution for failed runs",
-                      "Which tasks fail across all models?",
+                      "Compare models on matched tasks and investigate differences with cited turns",
                     ].map((prompt) => (
                       <button
                         key={prompt}
@@ -417,10 +424,20 @@ export function DashboardView({
                   }}
                 >
                   <div className="mono soft" style={{ fontSize: 10.5, marginBottom: 4 }}>
-                    {m.role === "user" ? "YOU" : "CLAUDE CODE"}
+                    {m.role === "user" ? "YOU" : `${agent.provider==="codex"?"CODEX":"CLAUDE CODE"} · ${m.edited===undefined?"AI DRAFT":"EDITED DRAFT"}`}
                   </div>
                   {m.role === "assistant" ? (
-                    m.text ? <MarkdownView text={m.text} /> : null
+                    m.text ? <>
+                      {editing===m.id ? <textarea style={{width:"100%"}} rows={7} value={m.edited??m.text}
+                        onChange={e=>setMessages(old=>old.map(row=>row.id===m.id?{...row,edited:e.target.value}:row))}/> :
+                        <MarkdownView text={m.edited??m.text}/>}
+                      {!m.streaming && <div className="actions">
+                        <button className="text-action" onClick={()=>setEditing(editing===m.id?"":m.id)}>{editing===m.id?"Done":"Edit draft"}</button>
+                        {m.edited!==undefined && <button className="text-action" onClick={()=>setMessages(old=>old.map(row=>row.id===m.id?{...row,edited:undefined}:row))}>Restore AI text</button>}
+                        {[...new Set((m.edited??m.text).match(/\btr_[\w-]+\b/g) || [])].map(id=>
+                          <a className="text-action" key={id} target="_blank" rel="noreferrer" href={`?dataset=${dataset}&trace=${id}`}>{id} ↗</a>)}
+                      </div>}
+                    </> : null
                   ) : (
                     <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{m.text}</div>
                   )}
@@ -650,7 +667,7 @@ export function DashboardView({
                 </div>
               )}
 
-              {/* Draggable charts generated by Claude during the chat */}
+              {/* Draggable charts generated by the assistant during the chat */}
               {draftCharts.map((draft) => (
                 <div
                   key={draft.id}
@@ -701,7 +718,7 @@ export function DashboardView({
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) void sendMessage();
                 }}
-                placeholder={`Ask Claude about ${dataset}…`}
+                placeholder={`Ask ${agent.provider} about ${dataset}…`}
                 style={{ flex: 1, minWidth: 0 }}
               />
               {sending ? (

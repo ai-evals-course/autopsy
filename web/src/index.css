@@ -1,3 +1,8 @@
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+@font-face {font-family: Inter; font-weight: 100 900; font-display: swap; src:url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")}
+@font-face {font-family: Lora; font-weight: 400 700; font-display: swap; src:url("@fontsource-variable/lora/files/lora-latin-wght-normal.woff2")}
+
 /* Full Stack Data Lab × Quail Design System */
 :root {
   --bg: #fffdfd;
@@ -45,7 +50,7 @@ body {
   color: var(--ink);
   font: 13.5px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 ::selection {
@@ -940,3 +945,29 @@ details summary {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(380%); }
 }
+
+.actions {display:flex; align-items:center; gap:9px; flex-wrap:wrap}
+.text-action {font:inherit; font-size:12px; color:var(--crimson); cursor:pointer; padding:2px 0; border:0; background:none}
+.text-action:hover {text-decoration:underline}
+:focus-visible {outline:2px solid var(--crimson); outline-offset:2px}
+.review-bar,.category-editor {font-size:13px; overflow-wrap:anywhere; display:grid; gap:10px; margin-bottom:15px}
+.category-editor label {display:block; padding:5px 0}
+.category-editor input,.category-editor textarea,.nb-gutter input {min-width:0; max-width:100%}
+.nb-note-card {overflow-wrap:anywhere}
+.nb-row:focus-within .nb-add-btn {opacity:1}
+.reading-header {position:sticky; top:0; z-index:12; background:var(--bg)}
+.reading-header .review-bar {padding:7px 10px; margin:0; max-height:23vh; overflow:auto}
+.reader-tools { padding:9px 0; margin-bottom:10px; font-size:12px; background:var(--bg,white); border-bottom:1px solid var(--border)}
+.goal {flex:1; min-width:190px; overflow:hidden}
+.goal summary {cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:550}
+.goal div {max-height:30vh; overflow:auto; white-space:pre-wrap; padding:6px; overflow-wrap:anywhere}
+.sample-options {position:relative; font-size:12px}
+.sample-options summary {cursor:pointer; color:var(--ink-soft)}
+.sample-options .filter-box {z-index:20; position:absolute; top:24px; right:0; width:min(270px,80vw); background:white; box-shadow:0 6px 24px #0001}
+.sample-options label {display:flex; justify-content:space-between; margin-bottom:6px}
+.sample-options input {width:92px}
+@media (hover:none) {.nb-add-btn {opacity:1}}
+
+.sample-options .btn {margin-top:5px}
+.nb-gutter select {min-width:0;max-width:100%}
+.reading-header summary {cursor:pointer}

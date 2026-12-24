@@ -1,4 +1,5 @@
 export interface TimelineSegment {
+  event?:string;
   turn: number;
   kind: "normal" | "tool" | "error" | "evidence";
   width: number;
@@ -6,6 +7,7 @@ export interface TimelineSegment {
 }
 
 export interface TraceAxialLink {
+  source:string;
   axial_code_id: string;
   slug: string;
   name: string;
@@ -37,9 +39,12 @@ export interface TraceListRow {
   evidence_turn: number | null;
   axial_codes: TraceAxialLink[];
   note_count: number;
+  verdict?:string;
 }
 
 export interface TraceListResponse {
+  offset: number;
+  limit: number;
   dataset: string;
   total_dataset_traces: number;
   total_count: number;
@@ -71,6 +76,7 @@ export interface TurnItem {
   role: string;
   kind: "normal" | "tool" | "error" | "evidence";
   is_evidence: boolean;
+  human_evidence?:boolean;
   evidence_label?: string;
   evidence_explanation?: string;
   has_error: boolean;
@@ -79,6 +85,11 @@ export interface TurnItem {
 
 export interface AnnotationItem {
   annotation_id: string;
+  related_turns?: number[];
+  related_notes?: string[];
+  quoted_excerpt: string;
+  author: string;
+  is_exemplar: boolean;
   trace_id: string;
   turn_number: number;
   note_text: string;
@@ -131,6 +142,7 @@ export interface AxialCodeItem {
   open_codes: string[];
   status: "active" | "candidate" | "merged" | "archived";
   proposed_by: string;
+  checks: Record<string, number>;
   trace_count: number;
   trace_ids: string[];
 }
@@ -172,4 +184,17 @@ export interface PinnedChart {
   sql: string;
   mosaic_spec: Record<string, unknown>;
   created_at: string;
+}
+export type QueueMode = "estimate" | "misses" | "unannotated" | "outliers" | "sample" | "random" | "similar" | "counterexamples" | "audit" | "examples";
+export type StartQueue = (mode: QueueMode, source?: string, seed?: number, size?: number) => void;
+
+export interface ReviewQueue {
+  mode: QueueMode;
+  filters:Record<string,string>;
+  hits: Array<{trace_id: string; position?:number; turn?: number; reason: string; verdict?: string}>;
+  scope: string;
+  revision: string;
+  seed: number;
+  population: number;
+  label: string;
 }
