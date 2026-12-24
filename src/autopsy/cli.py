@@ -46,6 +46,7 @@ def serve(
         f"({cfg.quail_model})"
     )
 
+    cfg.host, cfg.port = host, port
     fastapi_app = create_app(cfg)
     uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
 

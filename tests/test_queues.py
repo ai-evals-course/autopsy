@@ -1,0 +1,177 @@
+import asyncio
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from autopsy.config import Settings
+from autopsy.demo_data import seed_demo_dataset
+from autopsy.server import create_app
+
+
+@pytest.fixture
+def client(tmp_path):
+    app = create_app(Settings(storage_uri=str(tmp_path)))
+    asyncio.run(seed_demo_dataset(app.state.registry.get_dataset("sample")))
+    with TestClient(app) as c:
+        yield c
+
+
+api = "/api/v1/datasets/sample"
+
+
+def queue(client, mode, **kwargs):
+    r = client.post(api + "/queue", json={"mode": mode, **kwargs})
+    r.raise_for_status()
+    return r.json()
+
+
+def decide(client, batch, hit, verdict):
+    body = {
+        key: batch[key] for key in ["scope", "revision", "seed", "mode", "filters", "population"]
+    }
+    return client.post(
+        api + "/assessments", json={**body, "trace_id": hit["trace_id"], "verdict": verdict}
+    )
+
+
+def test_sample_respects_filters_seed_and_prior_decisions(client):
+    batch = queue(client, "sample", seed=82, size=5, outcome="fail")
+    assert batch == queue(client, "sample", seed=82, size=5, outcome="fail")
+    assert len({h["trace_id"] for h in batch["hits"]}) == 5
+    first = batch["hits"][0]
+    assert decide(client, batch, first, "ok").is_success
+    assert first["trace_id"] not in [
+        h["trace_id"] for h in queue(client, "sample", size=500)["hits"]
+    ]
+    all_hits = queue(client, "random", size=500, outcome="fail")["hits"]
+    assert len(all_hits) == batch["population"]
+    assert any(h["verdict"] == "ok" for h in all_hits)
+    assert decide(client, batch, first, "clear").is_success
+    assert batch == queue(client, "sample", seed=82, size=5, outcome="fail")
+
+
+def test_audit_freezes_predictions_and_rejects_stale_definitions(client):
+    tid = queue(client, "random", size=1)["hits"][0]["trace_id"]
+    note = client.post(
+        api + "/annotations",
+        json={
+            "trace_id": tid,
+            "turn_number": 1,
+            "related_turns": [2],
+            "note_text": "Check command output",
+            "quoted_excerpt": "test",
+        },
+    ).json()
+    assert note["related_turns"] == [2]
+    assert not note["is_exemplar"]
+    hits = queue(client, "similar", source=note["annotation_id"])["hits"]
+    assert hits and all(h["trace_id"] != tid and h["turn"] for h in hits)
+    body = {
+        "name": "Missing output",
+        "definition": "Did not read test output",
+        "annotation_ids": [note["annotation_id"]],
+    }
+    category = client.post(api + "/axial-codes", json=body).json()["axial_code_id"]
+    assert client.post(api + "/axial-codes", json=body).status_code == 409
+    audit = queue(client, "audit", source=category)
+    assert sum(h["reason"] == "Tagged" for h in audit["hits"]) == 1
+    for hit in audit["hits"]:
+        assert decide(client, audit, hit, "miss" if hit["trace_id"] == tid else "match").is_success
+
+    def checks():
+        rows = client.get("/d/sample/axial-codes.json").json()["axial_codes"]
+        return next(r for r in rows if r["axial_code_id"] == category)["checks"]
+
+    assert checks()["false_positives"] == 1
+    assert checks()["missed"] == 9
+    discovery = queue(client, "counterexamples", source=category)
+    assert discovery["hits"]
+    assert decide(client, discovery, discovery["hits"][0], "unsure").is_success
+    assert checks()["missed"] == 9
+    report = client.get(f"/d/sample/findings/{category}.json").json()
+    assert report["checked"] == 10
+    assert next(r for r in report["evidence"] if r["trace_id"] == tid)["tag_at_audit"] == "human"
+    assert client.patch(
+        api + "/axial-codes/" + category, json={"definition": "New boundary"}
+    ).is_success
+    assert not any(checks().values())
+    assert decide(client, audit, audit["hits"][0], "match").status_code == 400
+    assert len(client.get("/d/sample/assessments.json").json()["rows"]) == 11
+
+
+def test_sessions_cannot_cross_datasets_or_providers(client, monkeypatch):
+    async def stream(store, provider, session_id, **_):
+        assert session_id in (None, "native")
+        yield {"type": "session", "session_id": "native"}
+        yield {"type": "done", "session_id": "native"}
+
+    monkeypatch.setattr(client.app.state.agent, "chat_stream", stream)
+    url = api + "/agent/chat/stream"
+    body = {"provider": "codex", "message": "Compare"}
+    assert client.post(url, json=body, headers={"origin": "https://example.com"}).status_code == 403
+    response = client.post(url, json=body)
+    token = json.loads(response.text.splitlines()[0])["session_id"]
+    assert token != "native"
+    body["session_id"] = token
+    assert client.post(url, json=body).is_success
+    assert client.post(url.replace("sample", "other"), json=body).status_code == 409
+    assert client.post(url, json={**body, "provider": "claude"}).status_code == 409
+
+
+def test_reviewers_can_split_examples_and_measure_frequency_separately(client):
+    rows = queue(client, "unannotated", size=500)["hits"]
+    trace_ids = [r["trace_id"] for r in rows[:3]]
+    notes = []
+    for tid in trace_ids:
+        n = client.post(
+            api + "/annotations",
+            json={
+                "trace_id": tid,
+                "turn_number": 1,
+                "note_text": "Did not verify the result",
+                "suggested_code": "missing verification",
+                "related_notes": notes[:1],
+            },
+        ).json()
+        notes.append(n["annotation_id"])
+    assert n["related_notes"] == notes[:1]
+    assert not set(trace_ids).intersection(
+        r["trace_id"] for r in queue(client, "unannotated", size=500)["hits"]
+    )
+    assert queue(client, "outliers")["hits"]
+    for mode in ("next", "previous"):
+        assert queue(client, mode, source=trace_ids[0])["hits"][0]["trace_id"] not in trace_ids
+    progress = client.get("/d/sample/discovery.json").json()
+    assert ["missing verification", 3] in progress["labels"]
+    source = client.post(
+        api + "/axial-codes", json={"name": "Verification", "annotation_ids": notes}
+    ).json()["axial_code_id"]
+    moved = client.post(
+        api + "/axial-codes",
+        json={"name": "Missing verification", "split_from": source, "move_traces": trace_ids[:1]},
+    )
+    assert moved.is_success
+    assert {h["trace_id"] for h in queue(client, "examples", source=source)["hits"]} == set(
+        trace_ids[1:]
+    )
+    batch = queue(client, "estimate", source=source, size=12)
+    assert batch["population"] == 60
+    assert decide(client, batch, batch["hits"][0], "match").is_success
+    audit = queue(client, "audit", source=source, size=60)
+    assert not any(h["verdict"] for h in audit["hits"])
+    assert queue(client, "estimate", source=source, size=12)["hits"][0]["verdict"] == "match"
+
+
+def test_quail_cost_previews_use_no_gpu_and_leave_history_untouched(client):
+    ids = [hit["trace_id"] for hit in queue(client, "random", size=2)["hits"]]
+    store = client.app.state.registry.get_dataset("sample")
+    before = store.list_runs()
+    for path in [
+        "axial-codes/apply?dry_run=true",
+        f"compare/divergence?dry_run=true&left_id={ids[0]}&right_id={ids[1]}",
+    ]:
+        response = client.post(api + "/" + path)
+        assert response.is_success
+        assert response.json()["estimated_tokens"] > 0
+    assert store.list_runs() == before
