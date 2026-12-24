@@ -73,6 +73,8 @@ ANNOTATIONS_SCHEMA = pa.schema(
         pa.field("turn_number", pa.int32()),
         pa.field("char_start", pa.int32()),
         pa.field("char_end", pa.int32()),
+        pa.field("related_turns", pa.list_(pa.int32())),
+        pa.field("related_notes", pa.list_(pa.string())),
         pa.field("quoted_excerpt", pa.string()),
         pa.field("author", pa.string()),
         pa.field("note_text", pa.string()),
@@ -220,6 +222,8 @@ class CreateAnnotationRequest(BaseModel):
     turn_number: int = 0
     char_start: int = 0
     char_end: int = 0
+    related_turns: list[int] = Field(default_factory=list)
+    related_notes: list[str] = Field(default_factory=list)
     quoted_excerpt: str = ""
     author: str = "analyst"
     suggested_code: str = ""
@@ -229,6 +233,8 @@ class CreateAnnotationRequest(BaseModel):
 
 
 class UpdateAnnotationRequest(BaseModel):
+    related_turns: list[int] | None = None
+    related_notes: list[str] | None = None
     note_text: str | None = Field(default=None, min_length=1)
     suggested_code: str | None = None
     is_exemplar: bool | None = None
@@ -244,6 +250,9 @@ class StartRunRequest(BaseModel):
 
 
 class CreateAxialCodeRequest(BaseModel):
+    split_from: str = ""
+    move_traces: list[str] = Field(default_factory=list)
+    annotation_ids: list[str] = Field(default_factory=list)
     name: str = Field(min_length=1)
     definition: str = ""
     open_codes: list[str] = Field(default_factory=list)
@@ -270,6 +279,7 @@ class SqlRequest(BaseModel):
 
 
 class AgentChatRequest(BaseModel):
+    provider: Literal["claude", "codex"] = "claude"
     message: str = Field(min_length=1)
     session_id: str | None = None
     panel_path: str | None = None
