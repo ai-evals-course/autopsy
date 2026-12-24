@@ -157,20 +157,21 @@ def similar(store, text, note=None):
     terms = tokens(text)
     weights = {word: 2 for word in terms}
     tools = set()
-    error = False
+    failed_tools = set()
     if note:
         weights.update(dict.fromkeys(tokens(note.get("suggested_code") or ""), 3))
         terms.update(weights)
         terms.update(tokens((note["quoted_excerpt"] or "")[:1000]))
         for turn in store.get_trace_detail(note["trace_id"])["turns"]:
             if turn["turn"] == note["turn_number"]:
-                error = turn["has_error"]
                 for sp in turn["spans"]:
-                    if sp["kind"] == "tool_call":
+                    if sp["kind"] in ("tool_call", "tool_result") and sp["name"]:
+                        if sp["is_error"]:
+                            failed_tools.add(sp["name"])
                         tools.update(tokens(sp["name"]))
                         terms.update(tools)
                     if sp["kind"] in ("assistant", "user", "tool_call"):
-                        terms.update(tokens(sp["content"][:250]))
+                        terms.update(tokens((sp["content"] or "")[:250]))
     counts = Counter()
     matches = defaultdict(set)
     same_tool = set()
@@ -182,25 +183,34 @@ def similar(store, text, note=None):
             key = sp["trace_id"], sp["turn_number"]
             if sp["kind"] == "tool_call" and tools.intersection(tokens(sp["name"] or "")):
                 same_tool.add(key)
-            if sp["is_error"]:
+            if (
+                sp["is_error"]
+                and sp["name"] in failed_tools
+                and sp["kind"] in ("tool_call", "tool_result")
+            ):
                 failures.add(key)
             common = terms & tokens((sp["name"] or "") + " " + (sp["content"] or ""))
             if common:
                 matches[sp["trace_id"], sp["turn_number"]].update(common)
                 counts.update(common)
     scores = {w: weights.get(w, 1) * math.log1p(num_spans / n) for w, n in counts.items()}
+    # An error from the same tool outranks overlapping task boilerplate.
+    tool_bonus = 12
+    error_bonus = sum(scores.values()) + tool_bonus + 1
     ranked = {}
     for (tid, turn), words in matches.items():
         score = sum(scores[w] for w in sorted(words))
-        if (tid, turn) in same_tool:
-            score += 12
-            if error and (tid, turn) in failures:
-                score += 20
+        failed = (tid, turn) in failures
+        if failed:
+            score += error_bonus
+        elif (tid, turn) in same_tool:
+            score += tool_bonus
         if tid not in ranked or score > ranked[tid][0]:
             ranked[tid] = (
                 score,
                 turn,
                 sorted(words, key=lambda w: (w not in tools, -scores[w], w))[:4],
+                failed,
             )
     return ranked
 
@@ -305,8 +315,9 @@ def make_queue(store: DatasetStore, request: QueueRequest):
         found = (ids & ranked.keys()) - {note["trace_id"]}
         population = len(found)
         for tid in sorted(found, key=lambda tid: (-ranked[tid][0], tid))[: request.size]:
-            _, turn, words = ranked[tid]
-            add(tid, "Shared terms · " + ", ".join(words), turn)
+            _, turn, words, failed = ranked[tid]
+            reason = "Same tool reported an error" if failed else "Shared terms"
+            add(tid, reason + " · " + ", ".join(words), turn)
     else:
         tagged = {
             r["trace_id"]: r

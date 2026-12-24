@@ -175,3 +175,48 @@ def test_quail_cost_previews_use_no_gpu_and_leave_history_untouched(client):
         assert response.is_success
         assert response.json()["estimated_tokens"] > 0
     assert store.list_runs() == before
+
+
+def test_a_failed_tool_outranks_a_shared_task_with_a_different_error(tmp_path):
+    app = create_app(Settings(storage_uri=str(tmp_path)))
+    store = app.state.registry.get_dataset("sample")
+    prompt = " ".join(f"account{i}" for i in range(50))
+    trace_ids = ["source", "different_task", "same_task"]
+    spans = []
+    for tid in trace_ids:
+        for i, (kind, name, failed) in enumerate(
+            [
+                ("tool_call", "refund", False),
+                ("tool_result", "refund", tid != "same_task"),
+                ("tool_result", "lookup", tid == "same_task"),
+            ]
+        ):
+            spans.append(
+                {
+                    "trace_id": tid,
+                    "turn_number": 1,
+                    "span_id": f"{tid}_{i}",
+                    "seq": i,
+                    "kind": kind,
+                    "name": name,
+                    "is_error": failed,
+                    "content": prompt if tid != "different_task" else "Different account",
+                }
+            )
+    store.add_traces_and_spans(
+        [{"trace_id": tid, "external_id": tid, "ingested_at": "same"} for tid in trace_ids], spans
+    )
+    with TestClient(app) as c:
+        note = c.post(
+            api + "/annotations",
+            json={
+                "trace_id": "source",
+                "turn_number": 1,
+                "quoted_excerpt": prompt,
+                "note_text": "Refund failed",
+            },
+        ).json()
+        hits = queue(c, "similar", source=note["annotation_id"])["hits"]
+        assert hits[0]["trace_id"] == "different_task"
+        assert hits[0]["reason"].startswith("Same tool reported an error")
+        assert hits[1]["reason"].startswith("Shared terms")
