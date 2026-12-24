@@ -12,6 +12,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+(cd web && npm ci --no-fund --no-audit && npm run build)
+
+if [ "${1:-}" = "--gpu" ]; then
+  shift
+elif [ "${1:-}" != "--compile" ]; then
+  uv sync --frozen --extra dev "$@"
+  echo "Ready. Try: uv run --no-sync autopsy demo --offline-synthetic --dataset tutorial"
+  exit 0
+fi
+
 compile=""
 if [ "${1:-}" = "--compile" ]; then
   compile=1
@@ -26,7 +36,7 @@ case "$(uname -sm)" in
 esac
 
 if [ -n "$compile" ] || [ -z "$platform" ]; then
-  exec uv sync --extra dev "$@"
+  exec uv sync --extra dev --extra gpu "$@"
 fi
 
 QUAIL_DIR=".quail-main"
@@ -58,7 +68,7 @@ done
 if [ -n "$matched_commit" ]; then
   echo "prebuilt: _quail_native for fsdatalab/quail@main (${matched_commit:0:8}, key $matched_key, $platform)"
   if command -v nvidia-smi >/dev/null 2>&1; then
-    uv sync --extra dev --no-install-package quail-engine "$@"
+    uv sync --extra dev --extra gpu --no-install-package quail-engine "$@"
   else
     # CPU machine: install autopsy + quail's client/planner deps without multi-GB vLLM/CUDA wheels
     uv venv --allow-existing --python 3.12 .venv
@@ -105,4 +115,4 @@ fi
 
 git -C "$QUAIL_DIR" checkout -q origin/main
 echo "No prebuilt _quail_native wheel found on recent main commits ($platform); compiling via uv sync."
-exec uv sync --extra dev "$@"
+exec uv sync --extra dev --extra gpu "$@"

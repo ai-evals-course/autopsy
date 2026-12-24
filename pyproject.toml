@@ -1,12 +1,11 @@
 [project]
 name = "autopsy"
 version = "0.1.0"
-description = "Command-line tool, local web viewer, and Claude Code plugin for finding failure patterns in LLM and agent traces"
+description = "Command-line tool, local web viewer, and Codex and Claude tools for finding failure patterns in LLM and agent traces"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "quail-engine",
     "lancedb>=0.21.0",
     "pyarrow>=18.0.0",
     "datafusion>=43.0.0",
@@ -24,6 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+gpu = ["quail-engine"]
 modal = [
     "modal>=0.70.0",
 ]
@@ -60,3 +60,7 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"web/dist" = "autopsy/web"
+"skills" = "autopsy/skills"
