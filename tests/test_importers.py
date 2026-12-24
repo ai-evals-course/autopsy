@@ -233,3 +233,19 @@ def test_openclaw_wildclawbench_importer(tmp_path: Path) -> None:
     assert "Extract 65 PDFs from papers.tar." in row["summary"]
     assert row["tool_error_count"] == 1
     assert row["task_id"] == "01_Productivity_Flow_task_10_pdf_digest"
+
+
+def test_codex_keeps_one_copy_of_each_message_and_leaves_outcome_unknown():
+    from autopsy.importers.coding_agents import parse_codex_jsonl
+
+    trace, = parse_codex_jsonl([
+        {"type":"session_meta","payload":{"id":"session","cwd":"/work/project"}},
+        {"type":"event_msg","payload":{"type":"user_message","message":"Find the file"}},
+        {"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"Find the file"}]}},
+        {"type":"response_item","payload":{"type":"function_call","name":"read","call_id":"c"}},
+        {"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"Process exited with code 1"}},
+        {"type":"event_msg","payload":{"type":"agent_message","message":"I found another copy"}},
+    ])
+    assert [s.kind for s in trace.spans]==["user","tool_call","tool_result","assistant"]
+    assert trace.spans[2].is_error
+    assert trace.outcome==""

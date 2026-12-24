@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from typing import Any
 
 import duckdb
@@ -14,7 +15,7 @@ from autopsy.store import TABLE_SCHEMAS, DatasetStore
 
 def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:
     """Build a clean denormalized Arrow table for interactive cross-filtering."""
-    res = store.query_traces(limit=None)
+    res = store.query_traces(limit=None, compact=True)
     rows: list[dict[str, Any]] = []
     for r in res["rows"]:
         axials = r["axial_codes"]
@@ -73,12 +74,15 @@ class MosaicDuckDBPool:
     """Executes Mosaic RestConnector SQL queries over live LanceDB Arrow tables using DuckDB."""
 
     def execute(self, store: DatasetStore, *, query_type: str, sql: str) -> bytes | None:
-        con = duckdb.connect(":memory:")
+        con = duckdb.connect(":memory:", config={"enable_external_access":False, "threads":2})
         try:
-            for name in TABLE_SCHEMAS:
+            names = set(re.findall(r"\b\w+\b", sql.lower()))
+            for name in names.intersection(TABLE_SCHEMAS):
                 con.register(name, store.read_arrow(name))
-            con.register("trace_analysis", _build_trace_analysis_arrow(store))
-            con.register("saturation_curve", _build_saturation_arrow(store))
+            if "trace_analysis" in names:
+                con.register("trace_analysis", _build_trace_analysis_arrow(store))
+            if "saturation_curve" in names:
+                con.register("saturation_curve", _build_saturation_arrow(store))
 
             if query_type == "exec":
                 con.execute(sql)
@@ -144,21 +148,22 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
                     {
                         "plot": [
                             {
-                                "mark": "barY",
+                                "mark": "barX",
                                 "data": {"from": "trace_analysis", "filterBy": "$brush"},
-                                "x": "model",
-                                "y": {"count": None},
+                                "y": "model",
+                                "x": {"count": "trace_id", "distinct": True},
                                 "fill": "outcome",
                             },
-                            {"select": "toggleX", "as": "$brush"},
+                            {"select": "toggleY", "as": "$brush"},
                             {"select": "highlight", "by": "$brush", "fillOpacity": 0.22},
                         ],
                         **outcome_scale,
-                        "width": 270,
+                        "width": 390,
+                        "marginLeft": 175,
                         "height": 195,
-                        "xLabel": "Model",
-                        "yLabel": "Traces",
-                        "yTickFormat": "d",
+                        "xLabel": "Traces",
+                        "yLabel": None,
+                        "xTickFormat": "d",
                     },
                 ]
             },
@@ -168,7 +173,7 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
                         "mark": "rectY",
                         "data": {"from": "trace_analysis", "filterBy": "$brush"},
                         "x": {"bin": "turn_count", "maxbins": 10},
-                        "y": {"count": None},
+                        "y": {"count": "trace_id", "distinct": True},
                         "fill": "outcome",
                         "inset": 0.5,
                     },

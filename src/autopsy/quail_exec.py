@@ -168,7 +168,7 @@ def normalize_axial_apply_row(
                 if k.lower() == col.lower():
                     val = v
                     break
-        if bool(val):
+        if val is True or str(val).strip().lower() in ("true", "1"):
             matches.append(
                 {
                     "axial_code_id": ac["axial_code_id"],

@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# Fast installer for autopsy + fsdatalab/quail from main.
-#
-# Pulls the CI-prebuilt _quail_native Rust wheel for fsdatalab/quail@main when
-# available so installation takes seconds without compiling DataFusion in Rust.
-# On machines without a CUDA GPU, skips the multi-GB vLLM/CUDA stack while
-# still installing real `quail` + `_quail_native` from main.
-# Pass --compile to force a full local Rust build at main HEAD via `uv sync`.
-#
-# Usage: tools/install.sh [--compile] [uv sync options]
+# Build the viewer and install the locked CPU environment.
+# Use --gpu for Quail native wheels or --compile for a source build.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

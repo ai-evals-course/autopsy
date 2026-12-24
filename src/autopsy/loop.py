@@ -330,8 +330,8 @@ class ErrorAnalysisLoop:
                 "explain_plan": explain.plan_text,
             }
         self.executor.require_available()
-        if store.slug in self._running_tasks:
-            raise RuntimeError("An open coding run is already active. Stop it before starting another.")
+        if store.slug in self._running_tasks or store.slug in self._active_state:
+            raise RuntimeError("A coding run is already active. Stop it before starting another.")
         pv = await store.add_prompt_version({"kind": "open_code", **compiled})
         run_id = f"run_{uuid.uuid4().hex[:10]}"
         query_id = f"{store.slug}:{run_id}"
@@ -544,11 +544,16 @@ class ErrorAnalysisLoop:
             return store.get_run(run_id) or run_row
         return run_row
 
-    async def apply_axial_codes_with_quail(self, store: DatasetStore) -> dict[str, Any]:
+    async def apply_axial_codes_with_quail(self, store: DatasetStore, dry_run: bool = False) -> dict[str, Any]:
         """Run Quail over all traces' open codes + evidence span/message windows."""
-        self.executor.require_available()
+        if not dry_run:
+            self.executor.require_available()
+        if store.slug in self._running_tasks or store.slug in self._active_state:
+            raise ValueError("A coding run is already active.")
         axial_codes = store.list_axial_codes()
         active = [a for a in axial_codes if a["status"] == "active"]
+        if not active:
+            raise ValueError("Accept a category before applying tags.")
         sql = self.compiler.compile_axial_apply(active)
 
         traces = store.read_rows("traces")
@@ -582,6 +587,9 @@ class ErrorAnalysisLoop:
         now = utc_now()
         window_tbl = pa.Table.from_pylist(windows) if windows else pa.table({"trace_id": [], "span_window": []})
         explain = self.executor.explain(sql, {"coding_windows": window_tbl})
+        if dry_run:
+            return {"status":"preview","total_rows":len(windows),"estimated_tokens":explain.estimated_tokens,
+                    "estimated_usd":explain.estimated_usd,"labels":len(active)}
 
         new_links: list[dict[str, Any]] = []
         last_metrics: dict[str, Any] = {}
@@ -647,9 +655,22 @@ class ErrorAnalysisLoop:
                 {"run_id": run_id, "run_type": "axial_apply", "completed_rows": completed, "total_rows": len(windows)},
             )
             raise
+        except Exception as exc:
+            self.bus.publish(store.slug, "run_failed", {"run_id":run_id,"run_type":"axial_apply","error":str(exc)})
+            raise
         finally:
-            self._active_state.pop(store.slug, None)
+            current = self._active_state.get(store.slug)
+            if current and current["run_id"] == run_id:
+                self._active_state.pop(store.slug, None)
 
+        if not current or current["run_id"] != run_id or completed != len(windows):
+            self.bus.publish(store.slug,"run_cancelled",{"run_id":run_id,"run_type":"axial_apply","completed_rows":completed,"total_rows":len(windows)})
+            raise ValueError("Incomplete Quail run. Prior tags were retained.")
+        if [(a["axial_code_id"], a["updated_at"]) for a in active] != [
+            (a["axial_code_id"], a["updated_at"]) for a in store.list_axial_codes() if a["status"]=="active"
+        ]:
+            self.bus.publish(store.slug,"run_failed",{"run_id":run_id,"run_type":"axial_apply","error":"Categories changed"})
+            raise ValueError("Categories changed during the run. Prior tags were retained.")
         written = await store.set_trace_axial_codes(new_links, replace_all=True)
         run_row = {
             "run_id": run_id,
@@ -690,9 +711,13 @@ class ErrorAnalysisLoop:
         *,
         left_id: str | None = None,
         right_id: str | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Run Quail AI.MAP semantic divergence on one pair or all fail/pass task_id pairs."""
-        self.executor.require_available()
+        if not dry_run:
+            self.executor.require_available()
+        if bool(left_id) != bool(right_id):
+            raise ValueError("Select both traces")
         sql = self.compiler.compile_semantic_divergence()
         pairs: list[dict[str, Any]] = []
 
@@ -734,6 +759,8 @@ class ErrorAnalysisLoop:
         results: list[dict[str, Any]] = []
         last_metrics: dict[str, Any] = {}
 
+        if not pairs:
+            raise ValueError("No matching pair of traces")
         if pairs:
             pair_table_rows = [
                 {
@@ -745,6 +772,10 @@ class ErrorAnalysisLoop:
                 for p in pairs
             ]
             pair_tbl = pa.Table.from_pylist(pair_table_rows)
+            if dry_run:
+                explain=self.executor.explain(sql,{"trace_pairs":pair_tbl})
+                return {"status":"preview","total_rows":len(pairs),"estimated_tokens":explain.estimated_tokens,
+                        "estimated_usd":explain.estimated_usd}
             async for batch_rows, metrics in self.executor.execute_stream(
                 query_id=query_id,
                 sql=sql,

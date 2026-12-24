@@ -34,6 +34,17 @@ def parse_codex_jsonl(lines: list[dict[str, Any]], source_name: str = "codex") -
     turn_num = 0
     call_turn: dict[str, int] = {}
 
+    messages = set()
+    for entry in lines:
+        if not isinstance(entry, dict) or entry.get("type") != "response_item":
+            continue
+        item = entry.get("payload") or {}
+        if isinstance(item, dict) and item.get("type") == "message":
+            content = item.get("content") or []
+            if isinstance(content, list):
+                content = "\n".join(str(p.get("text", "")) if isinstance(p, dict) else str(p) for p in content)
+            messages.add((item.get("role"), str(content).strip()))
+
     for entry in lines:
         if not isinstance(entry, dict):
             continue
@@ -55,6 +66,9 @@ def parse_codex_jsonl(lines: list[dict[str, Any]], source_name: str = "codex") -
 
         if etype == "event_msg":
             ev_type = payload.get("type")
+            role = {"user_message":"user", "agent_message":"assistant"}.get(ev_type)
+            if role and (role,str(payload.get("message","")).strip()) in messages:
+                continue
             if ev_type == "user_message" and payload.get("message"):
                 turn_num += 1
                 spans.append(RawSpan(turn_number=turn_num, kind="user", content=str(payload["message"]), started_at=ts))
@@ -117,7 +131,7 @@ def parse_codex_jsonl(lines: list[dict[str, Any]], source_name: str = "codex") -
             out_txt = _as_str(payload.get("output") or "")
             is_err = False
             exit_code = 0
-            m = re.search(r"Exit code:\s*(\d+)", out_txt)
+            m = re.search(r"(?:exit code:|exited with code)\s*(-?\d+)", out_txt, re.IGNORECASE)
             if m:
                 exit_code = int(m.group(1))
                 is_err = exit_code != 0
