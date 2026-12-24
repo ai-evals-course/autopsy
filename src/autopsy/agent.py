@@ -67,7 +67,7 @@ def _charts_from_tool_results(content: Any) -> list[dict[str, Any]]:
 
 def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
     """Compute live chart specs & series directly from LanceDB."""
-    traces_res = store.query_traces(limit=10000)
+    traces_res = store.query_traces(limit=None)
     rows = traces_res["rows"]
     axials = store.list_axial_codes()
 
@@ -93,11 +93,11 @@ def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
     models = sorted({r["model"] or "unknown" for r in rows if r["outcome"] == "fail"})
     if not models:
         models = sorted({r["model"] or "unknown" for r in rows})
-    fail_rows = [r for r in rows if r["outcome"] == "fail"] or rows
+    fail_rows = [r for r in rows if r["outcome"] == "fail"]
     active_axials = [a for a in axials if a["status"] == "active"] or axials
 
     model_series = []
-    for idx, mdl in enumerate(models[:4]):
+    for idx, mdl in enumerate(models):
         mdl_fails = [r for r in fail_rows if (r["model"] or "unknown") == mdl]
         denom = max(1, len(mdl_fails))
         data_vals = []
@@ -143,9 +143,9 @@ def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
 
     sat_chart = {
         "id": "saturation",
-        "title": "Open-Coding Saturation Curve",
+        "title": "Distinct draft labels over time",
         "type": "line",
-        "x_label": "Coded traces reviewed",
+        "x_label": "Coded traces",
         "y_label": "Distinct open codes found",
         "sql": "SELECT step, distinct_codes FROM saturation_curve ORDER BY step;",
         "categories": sat_x,

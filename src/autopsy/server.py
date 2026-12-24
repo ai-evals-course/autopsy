@@ -175,7 +175,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         review_status: str | None = None,
         q: str | None = None,
         sort: str = "ingested_at_desc",
-        limit: int = Query(default=100, ge=1, le=5000),
+        limit: int | None = Query(default=None, ge=1, le=5000),
+        export: bool = False,
         offset: int = Query(default=0, ge=0),
     ) -> Response:
         ds = registry.get_dataset(dataset)
@@ -187,7 +188,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             review_status=review_status,
             q=q,
             sort=sort,
-            limit=limit,
+            limit=limit if limit else (None if export or fmt != "json" else 100),
             offset=offset,
         )
         base = f"/d/{dataset}/traces"
@@ -269,8 +270,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ds = registry.get_dataset(dataset)
         if is_ai_sql(sql):
             tbls = ds.build_quail_tables(sql)
-            explain = executor.explain(sql, tbls)
             if dry_run:
+                explain = executor.explain(sql, tbls)
                 return JSONResponse(
                     {
                         "engine": "quail",
@@ -418,7 +419,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not updated:
             raise HTTPException(status_code=404, detail="Annotation not found")
         bus.publish(dataset, "annotation_updated", updated)
-        loop.schedule_open_coding_after_note_change(ds)
         return updated
 
     @app.delete("/api/v1/datasets/{dataset}/annotations/{annotation_id}")
@@ -428,7 +428,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not ok:
             raise HTTPException(status_code=404, detail="Annotation not found")
         bus.publish(dataset, "annotation_deleted", {"annotation_id": annotation_id})
-        loop.schedule_open_coding_after_note_change(ds)
         return {"deleted": True, "annotation_id": annotation_id}
 
     @app.get("/api/v1/datasets/{dataset}/prompt-preview")
@@ -441,9 +440,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ds = registry.get_dataset(dataset)
         if body.run_type in ("open_code_uncoded", "open_code_refresh"):
             mode = "uncoded_first" if body.run_type == "open_code_uncoded" else "refresh_all"
-            return await loop.start_open_coding_run(
-                ds, mode=mode, limit=body.limit, dry_run=body.dry_run
-            )
+            try:
+                return await loop.start_open_coding_run(
+                    ds, mode=mode, limit=body.limit, dry_run=body.dry_run
+                )
+            except RuntimeError as exc:
+                if isinstance(exc, QuailUnavailableError):
+                    raise
+                raise HTTPException(409, str(exc)) from exc
+        if body.dry_run:
+            raise HTTPException(400, "Only open coding supports a run preview")
         if body.run_type == "axial_apply":
             return await loop.apply_axial_codes_with_quail(ds)
         if body.run_type == "divergence":
@@ -899,6 +905,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if cfg.web_dist_dir
         else Path(__file__).resolve().parents[2] / "web" / "dist"
     )
+    if not cfg.web_dist_dir and not dist_dir.is_dir():
+        dist_dir = Path(__file__).parent / "web"
     if dist_dir.exists() and (dist_dir / "index.html").exists():
         assets_dir = dist_dir / "assets"
         if assets_dir.exists():

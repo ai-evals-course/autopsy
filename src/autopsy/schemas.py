@@ -224,12 +224,12 @@ class CreateAnnotationRequest(BaseModel):
     author: str = "analyst"
     suggested_code: str = ""
     outcome_override: str = ""
-    is_exemplar: bool = True
-    trigger_rerun: bool = True
+    is_exemplar: bool = False
+    trigger_rerun: bool = False
 
 
 class UpdateAnnotationRequest(BaseModel):
-    note_text: str | None = None
+    note_text: str | None = Field(default=None, min_length=1)
     suggested_code: str | None = None
     is_exemplar: bool | None = None
 
@@ -239,7 +239,7 @@ class StartRunRequest(BaseModel):
         "open_code_uncoded"
     )
     sql_text: str | None = None
-    limit: int | None = None
+    limit: int | None = Field(default=None, ge=1)
     dry_run: bool = False
 
 

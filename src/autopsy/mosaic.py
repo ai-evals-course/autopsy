@@ -14,7 +14,7 @@ from autopsy.store import TABLE_SCHEMAS, DatasetStore
 
 def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:
     """Build a clean denormalized Arrow table for interactive cross-filtering."""
-    res = store.query_traces(limit=50_000)
+    res = store.query_traces(limit=None)
     rows: list[dict[str, Any]] = []
     for r in res["rows"]:
         axials = r["axial_codes"]
@@ -208,7 +208,7 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
         "xTickFormat": "d",
     }
 
-    # 3. Open-Coding Saturation Curve
+    # 3. Distinct draft labels over time
     sat_marks: list[dict[str, Any]] = [
         {
             "mark": "lineY",
@@ -241,7 +241,7 @@ def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) ->
         "plot": sat_marks,
         "width": 460,
         "height": 195,
-        "xLabel": "Coded traces reviewed",
+        "xLabel": "Coded traces",
         "yLabel": "Distinct open codes",
         "xTickFormat": "d",
         "yTickFormat": "d",

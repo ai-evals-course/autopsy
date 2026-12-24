@@ -28,7 +28,7 @@ def compute_structural_divergence(left_detail: dict[str, Any], right_detail: dic
         parts = [turn.get("role", "")]
         for sp in turn.get("spans", []):
             if sp.get("kind") == "tool_call":
-                parts.append(f"tool:{sp.get('name', '')}:{sp.get('content', '')[:80]}")
+                parts.append(f"tool:{sp.get('name', '')}:{sp.get('args_json') or sp.get('content', '')}")
             elif sp.get("kind") == "tool_result":
                 parts.append(f"res:{sp.get('exit_code', 0)}")
         return "|".join(parts)
@@ -36,7 +36,29 @@ def compute_structural_divergence(left_detail: dict[str, Any], right_detail: dic
     for idx in range(limit):
         if _sig(l_turns[idx]) != _sig(r_turns[idx]):
             return int(l_turns[idx].get("turn") or (idx + 1))
-    return limit + 1
+    return 0 if len(l_turns) == len(r_turns) else limit + 1
+
+
+def comparison_text(pair: dict[str, Any]) -> str:
+    sides = []
+    for side in ("left", "right"):
+        detail = pair[side]
+        turns = []
+        for turn in detail["turns"]:
+            text = " ".join(
+                f"{sp['name']} {sp['content'] or sp.get('args_json') or ''}".strip()[:500]
+                for sp in turn["spans"] if sp["kind"] not in ("system", "thinking")
+            )
+            if text.strip():
+                turns.append((turn["turn"], f"Turn {turn['turn']}: {text[:750]}"))
+        if not turns:
+            raise ValueError("Comparison requires observable turns on both sides")
+        pivot = pair["structural_div_turn"]
+        center = min(range(len(turns)), key=lambda i: abs(turns[i][0] - pivot))
+        indices = sorted({0, len(turns)-1, *range(max(0,center-2), min(len(turns),center+4))})
+        transcript = "\n".join(turns[i][1] for i in indices)
+        sides.append(f"[{side.upper()}] {detail['trace_id']} · {detail.get('outcome') or 'unknown'}\n{transcript}")
+    return "\n\n".join(sides)
 
 
 class EventBus:
@@ -102,7 +124,7 @@ class PromptCompiler:
             for i, n in enumerate(exemplars, 1):
                 excerpt = (n.get("quoted_excerpt") or n.get("note_text") or "").replace("\n", " ").strip()[:110]
                 code_hint = n.get("suggested_code") or "failure_mode"
-                turn_hint = int(n.get("turn") or 0)
+                turn_hint = int(n.get("turn_number") or 0)
                 lines.append(f"{i}. [{excerpt}] -> {code_hint} | turn {turn_hint}")
 
         instruction = "\n".join(lines)
@@ -151,9 +173,10 @@ class PromptCompiler:
         preds = []
         for a in active:
             slug = a["slug"]
+            name = a["name"].replace("'", "''")
             desc = (a.get("definition") or a["name"]).replace("'", "''")
             preds.append(
-                f"       AI.IF(PROMPT('Does this trace window exhibit \"{a['name']}\" ({desc})? {{0}}', t.span_window)) AS ax_{slug}"
+                f"       AI.IF(PROMPT('Does this trace window exhibit \"{name}\" ({desc})? {{0}}', t.span_window)) AS ax_{slug}"
             )
         pred_sql = ",\n".join(preds)
         return f"SELECT t.trace_id,\n{pred_sql}\nFROM coding_windows t;"
@@ -164,7 +187,7 @@ class PromptCompiler:
             "SELECT p.task_id, p.left_trace_id, p.right_trace_id,\n"
             "       AI.MAP(\n"
             "         p.pair_text,\n"
-            "         'In one sentence, name the first turn and concrete decision where [FAIL] diverged from [PASS].',\n"
+            "         'Compare [LEFT] and [RIGHT] in one sentence. Cite turns for any meaningful decision difference or state insufficient evidence. Do not infer causation.',\n"
             "         48\n"
             "       ) AS divergence_summary\n"
             "FROM trace_pairs p;"
@@ -254,6 +277,7 @@ class ErrorAnalysisLoop:
             self.executor.cancel(query_id)
         if not task.done():
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         self._running_tasks.pop(store.slug, None)
         self._active_state.pop(store.slug, None)
         return query_id
@@ -267,15 +291,14 @@ class ErrorAnalysisLoop:
         dry_run: bool = False,
         await_completion: bool = False,
     ) -> dict[str, Any]:
-        # Cancel any stale in-flight open-coding pass on this dataset first
-        await self.cancel_active_run(store)
+        if mode not in ("uncoded_first", "refresh_all") or (limit is not None and limit < 1):
+            raise ValueError("Invalid run mode or limit")
 
         notes = store.list_annotations()
         known = [c["raw_code"] for c in store.list_active_open_codes()[:6]]
         compiled = self.compiler.compile_open_coding(
             notes, known, max_tokens=self.settings.quail_max_tokens
         )
-        pv = await store.add_prompt_version({"kind": "open_code", **compiled})
 
         all_traces = store.read_rows("traces")
         active_codes = {r["trace_id"] for r in store.read_rows("codes") if r.get("is_active", True)}
@@ -285,9 +308,6 @@ class ErrorAnalysisLoop:
             # Prioritize failures first
             uncoded.sort(key=lambda t: (t.get("outcome") != "fail", t.get("ingested_at", "")))
             target_rows = uncoded
-            # If everything is already coded, sweep the older-pass rows instead
-            if not target_rows:
-                target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
         else:
             target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
 
@@ -299,6 +319,20 @@ class ErrorAnalysisLoop:
         window_tbl = store.build_trace_windows(target_rows, window_size=4, stride=4)
         explain: ExplainSummary = self.executor.explain(compiled["compiled_sql"], {"trace_windows": window_tbl})
 
+        if dry_run or not target_rows:
+            return {
+                "status": "preview" if dry_run else "empty",
+                "total_rows": len(target_rows),
+                "windows": window_tbl.num_rows,
+                "estimated_tokens": explain.estimated_tokens if target_rows else 0,
+                "estimated_usd": explain.estimated_usd if target_rows else 0,
+                "sql_text": compiled["compiled_sql"],
+                "explain_plan": explain.plan_text,
+            }
+        self.executor.require_available()
+        if store.slug in self._running_tasks:
+            raise RuntimeError("An open coding run is already active. Stop it before starting another.")
+        pv = await store.add_prompt_version({"kind": "open_code", **compiled})
         run_id = f"run_{uuid.uuid4().hex[:10]}"
         query_id = f"{store.slug}:{run_id}"
         now = utc_now()
@@ -309,7 +343,7 @@ class ErrorAnalysisLoop:
             "run_type": "open_code_uncoded" if mode == "uncoded_first" else "open_code_refresh",
             "model": self.settings.quail_model,
             "device": self.settings.quail_device,
-            "status": "succeeded" if dry_run else "running",
+            "status": "running",
             "total_rows": len(target_rows),
             "completed_rows": 0,
             "sql_text": compiled["compiled_sql"],
@@ -320,12 +354,9 @@ class ErrorAnalysisLoop:
             "error_message": "",
             "created_at": now,
             "started_at": now,
-            "finished_at": now if dry_run else "",
+            "finished_at": "",
         }
         await store.upsert_run(run_row)
-        if dry_run:
-            return run_row
-        self.executor.require_available()
 
         async def _execute() -> None:
             completed = 0
@@ -507,6 +538,7 @@ class ErrorAnalysisLoop:
 
         task = asyncio.create_task(_execute())
         self._running_tasks[store.slug] = (query_id, task)
+        await asyncio.sleep(0)
         if await_completion:
             await task
             return store.get_run(run_id) or run_row
@@ -527,10 +559,13 @@ class ErrorAnalysisLoop:
             open_code = c.get("raw_code") or ""
             ev_quote = c.get("evidence_quote") or ""
             ev_turn = c.get("evidence_turn") or 0
+            behavior = t.get("behavior_text") or ""
+            anchor = behavior.find(f"[TURN {ev_turn} ") if ev_turn else -1
+            start = max(0, anchor - 1200)
             window_text = (
                 f"[OPEN CODE] {open_code or 'none'}\n"
                 f"[EVIDENCE TURN {ev_turn}] {ev_quote}\n"
-                f"[TRACE WINDOW]\n{(t.get('behavior_text') or '')[:3500]}"
+                f"[TRACE WINDOW]\n{behavior[start:start + 3500]}"
             )
             windows.append(
                 {
@@ -705,12 +740,7 @@ class ErrorAnalysisLoop:
                     "task_id": p["left"].get("task_id") or "",
                     "left_trace_id": p["left"]["trace_id"],
                     "right_trace_id": p["right"]["trace_id"],
-                    "pair_text": (
-                        f"[FAIL {p['left']['trace_id']} ({p['left'].get('model', '')})]\n"
-                        f"{(p['left'].get('behavior_text') or '')[:4000]}\n\n"
-                        f"[PASS {p['right']['trace_id']} ({p['right'].get('model', '')})]\n"
-                        f"{(p['right'].get('behavior_text') or '')[:4000]}"
-                    ),
+                    "pair_text": comparison_text(p),
                 }
                 for p in pairs
             ]
