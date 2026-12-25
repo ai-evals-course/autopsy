@@ -50,6 +50,12 @@ Cite the original notes and a near miss for each group when available. Explain w
 
 Use `ea_queue(mode="similar", source=annotation_id)` to find shared terms. Inspect candidates before labeling them. Use `mode="counterexamples"` with a category ID to look for tagged successes and related untagged cases. Seek failures without the behavior and successes with it. Check alternative paths, grader errors, recovery and differences in task mix. Split categories when examples need different fixes. Merge categories only when the boundary and intervention agree.
 
+## Repeat open coding
+
+Use **Assisted open coding** after the reviewer writes notes on 30 distinct traces and approves an initial taxonomy. Inspect examples with the reviewer. Include a clear case per behavior and a similar success when possible. Check whether the excerpts actually show the relevant actions and whether any information needs redaction. Let the reviewer confirm the prompt, scope and cost before sending data. Keep AI.MAP open to new behaviors and missing evidence. A short window may omit policy, prior state or recovery.
+
+Autopsy reserves a random sample of up to 30 fresh traces for independent review. Never fill in the human decisions or reveal predictions early. Ask the reviewer to save one observation per trace, including successes and uncertainties. After the sample, inspect unflagged issues, flags on successes and differing interpretations of the same turn. Regroup the cumulative human notes. Compare both drafts against the approved taxonomy and explain additions, merges and splits. Keep or revise the taxonomy with the reviewer before another run. Stop when a new round would no longer change the decision. Keep separate held-out tasks for final validation.
+
 ## Scale and validate
 
 Prefer exact fields and local SQL. Filter before counting. Count distinct IDs after joins. Use the `quail-sql-traces` skill for authorized semantic work. Preview scope, destination and estimated cost. Start small and inspect excerpts before expanding. Keep machine flags distinct from human judgments. Treat a location without supporting evidence as unverified.

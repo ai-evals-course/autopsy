@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
+from autopsy import rounds
 from autopsy.agent import (
     AgentRunner,
     build_charts_payload,
@@ -158,7 +159,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/v1/datasets/{dataset}/assessments")
     async def assess(dataset: str, body: Assessment):
-        return record(registry.get_dataset(dataset), body)
+        ds = registry.get_dataset(dataset)
+        if body.mode == "round":
+            rounds.check_decision(ds, body)
+        return record(ds, body)
+
+    @app.get("/api/v1/datasets/{dataset}/round")
+    def review_round(dataset: str):
+        return rounds.state(registry.get_dataset(dataset))
+
+    @app.post("/api/v1/datasets/{dataset}/round/manual")
+    async def manual_round(dataset: str, seed: int = 42):
+        ds = registry.get_dataset(dataset)
+        if loop.get_active_run(dataset):
+            raise HTTPException(409, "Wait for the active run to finish.")
+        await rounds.manual(ds, seed)
+        return rounds.state(ds)
+
+    @app.post("/api/v1/datasets/{dataset}/round/{run_id}/finish")
+    async def finish_round(dataset: str, run_id: str):
+        ds = registry.get_dataset(dataset)
+        await rounds.finish(ds, run_id)
+        return rounds.state(ds)
 
     @app.get("/d/{dataset}/discovery.json")
     def discovery(dataset: str):
@@ -468,11 +490,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/datasets/{dataset}/runs")
     async def start_run(dataset: str, body: StartRunRequest) -> dict[str, Any]:
         ds = registry.get_dataset(dataset)
-        if body.run_type in ("open_code_uncoded", "open_code_refresh"):
+        if body.run_type in ("open_code_uncoded", "open_code_refresh", "assisted"):
             mode = "uncoded_first" if body.run_type == "open_code_uncoded" else "refresh_all"
             try:
                 return await loop.start_open_coding_run(
-                    ds, mode=mode, limit=body.limit, dry_run=body.dry_run
+                    ds, mode=mode, limit=body.limit, dry_run=body.dry_run,
+                    assisted=body.example_ids if body.run_type == "assisted" else None,
+                    preview_id=body.preview_id, seed=body.seed,
                 )
             except RuntimeError as exc:
                 if isinstance(exc, QuailUnavailableError):
@@ -522,7 +546,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def create_axial_code(dataset: str, body: CreateAxialCodeRequest) -> dict[str, Any]:
         ds = registry.get_dataset(dataset)
         slug = slugify(body.name)
-        if any(c["slug"] == slug for c in ds.list_axial_codes(include_archived=True)):
+        categories = ds.list_axial_codes(include_archived=True)
+        existing = next((c for c in categories if c["axial_code_id"] == body.extend_id), None)
+        if body.extend_id:
+            if (not existing or existing["status"] != "active"
+                or existing["updated_at"] != body.extend_revision
+                or not body.annotation_ids or body.split_from or body.move_traces):
+                raise HTTPException(409, "Reopen the current category before adding examples.")
+            slug = existing["slug"]
+        elif any(c["slug"] == slug for c in categories):
             raise HTTPException(409, "Name already in use. Edit the existing category or choose another name.")
         ids = set(body.annotation_ids)
         selected = [a for a in ds.list_annotations() if a["annotation_id"] in ids]
@@ -537,7 +569,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tagged={r["trace_id"] for r in ds.read_rows("trace_axial_codes") if r["axial_code_id"] == body.split_from}
             if ids or not move or not move < tagged:
                 raise HTTPException(409, "Select a nonempty subset of the original category to move")
-        item = await ds.upsert_axial_code({**body.model_dump(), "slug": slug})
+        item = existing or await ds.upsert_axial_code({**body.model_dump(), "slug": slug})
         if move:
             await ds.split_category(body.split_from,item,move)
         if selected:

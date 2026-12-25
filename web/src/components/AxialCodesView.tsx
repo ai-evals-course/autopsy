@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { api, costPreview } from "../api";
 import type { AnnotationItem, AxialCodeItem, ChartSpec, ReviewQueue, StartQueue } from "../types";
 import { MosaicChart } from "./MosaicChart";
+import { AssistedCoding } from "./AssistedCoding";
 import { GroupNotes } from "./GroupNotes";
 import { SimpleChart } from "./SimpleChart";
 
 function CategoryEditor({
+  categories,
   dataset,
   item,
   split,
@@ -16,6 +18,7 @@ function CategoryEditor({
   close,
 }: {
   dataset: string;
+  categories: AxialCodeItem[];
   item: AxialCodeItem | null;
   split?: AxialCodeItem;
   initialFilter?: string;
@@ -41,7 +44,7 @@ function CategoryEditor({
       void api
         .listAnnotations(dataset)
         .then((r) => {
-          const scope = sample && new Set(sample.hits.map(h => h.trace_id));
+          const scope = sample && sample.mode !== "round" && new Set(sample.hits.map(h => h.trace_id));
           setNotes(r.annotations.filter(n => !scope || scope.has(n.trace_id)).reverse());
         })
         .catch((e) => setError(String(e)));
@@ -103,6 +106,7 @@ function CategoryEditor({
   if (!item && !split && !manual && !error) {
     return (
       <GroupNotes
+        categories={categories}
         agent={agent}
         dataset={dataset}
         notes={notes}
@@ -247,6 +251,7 @@ function CategoryEditor({
 }
 
 export function AxialCodesView({
+  review, regroup, running, legacy,
   dataset,
   totalTraces,
   groupFilter,
@@ -256,6 +261,10 @@ export function AxialCodesView({
   onJumpToAxialFilter,
 }: {
   dataset: string;
+  review: (q: ReviewQueue) => void;
+  regroup: (q: ReviewQueue) => void;
+  running: boolean;
+  legacy: () => void;
   totalTraces: number;
   groupFilter?: string;
   sample?: ReviewQueue;
@@ -472,6 +481,15 @@ export function AxialCodesView({
         </div>
       </div>
 
+      {editing === undefined && (
+        <AssistedCoding
+          dataset={dataset}
+          running={running}
+          review={review}
+          regroup={(q) => {regroup(q); setEditing(null);}}
+          legacy={legacy}
+        />
+      )}
       {progress && progress.reviewed > 0 && (
         <details style={{ marginBottom: 12, fontSize: 13 }}>
           <summary>
@@ -493,6 +511,7 @@ export function AxialCodesView({
       )}
       {editing !== undefined && (
         <CategoryEditor
+          categories={items.filter(item=>item.status === "active")}
           key={editing?.axial_code_id || "new"}
           dataset={dataset}
           item={editing}

@@ -11,6 +11,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from autopsy import rounds
 from autopsy.config import Settings
 from autopsy.quail_exec import ExplainSummary, QuailExecutor
 from autopsy.store import DatasetStore, utc_now
@@ -286,6 +287,9 @@ class ErrorAnalysisLoop:
         self,
         store: DatasetStore,
         *,
+        assisted: list[str] | None = None,
+        preview_id: str = "",
+        seed: int = 42,
         mode: str = "uncoded_first",  # 'uncoded_first' | 'refresh_all'
         limit: int | None = None,
         dry_run: bool = False,
@@ -294,38 +298,64 @@ class ErrorAnalysisLoop:
         if mode not in ("uncoded_first", "refresh_all") or (limit is not None and limit < 1):
             raise ValueError("Invalid run mode or limit")
 
-        notes = store.list_annotations()
-        known = [c["raw_code"] for c in store.list_active_open_codes()[:6]]
-        compiled = self.compiler.compile_open_coding(
-            notes, known, max_tokens=self.settings.quail_max_tokens
-        )
-
-        all_traces = store.read_rows("traces")
-        active_codes = {r["trace_id"] for r in store.read_rows("codes") if r.get("is_active", True)}
-
-        if mode == "uncoded_first":
-            uncoded = [t for t in all_traces if t["trace_id"] not in active_codes]
-            # Prioritize failures first
-            uncoded.sort(key=lambda t: (t.get("outcome") != "fail", t.get("ingested_at", "")))
-            target_rows = uncoded
+        review = None
+        if rounds.pending(store):
+            raise ValueError("Finish the current review and revisit the taxonomy before running open coding again.")
+        if assisted is not None:
+            if limit is not None:
+                raise ValueError("Assisted coding covers all remaining traces.")
+            compiled = rounds.compile_prompt(store, assisted, self.settings.quail_max_tokens)
+            notes = rounds.human_notes(store)
+            target_rows = rounds.remaining(store)
+            review = rounds.sample(target_rows, seed)
         else:
-            target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
+            notes = store.list_annotations()
+            known = [c["raw_code"] for c in store.list_active_open_codes()[:6]]
+            compiled = self.compiler.compile_open_coding(
+                notes, known, max_tokens=self.settings.quail_max_tokens
+            )
 
-        if limit is not None:
-            target_rows = target_rows[:limit]
-        elif len(all_traces) > self.settings.large_dataset_threshold and mode == "uncoded_first":
-            target_rows = target_rows[: self.settings.auto_pilot_limit]
+            all_traces = store.read_rows("traces")
+            active_codes = {r["trace_id"] for r in store.read_rows("codes") if r.get("is_active", True)}
+
+            if mode == "uncoded_first":
+                uncoded = [t for t in all_traces if t["trace_id"] not in active_codes]
+                # Prioritize failures first
+                uncoded.sort(key=lambda t: (t.get("outcome") != "fail", t.get("ingested_at", "")))
+                target_rows = uncoded
+            else:
+                target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
+
+            if limit is not None:
+                target_rows = target_rows[:limit]
+            elif len(all_traces) > self.settings.large_dataset_threshold and mode == "uncoded_first":
+                target_rows = target_rows[: self.settings.auto_pilot_limit]
 
         window_tbl = store.build_trace_windows(target_rows, window_size=4, stride=4)
         explain: ExplainSummary = self.executor.explain(compiled["compiled_sql"], {"trace_windows": window_tbl})
 
+        extra = {}
+        if review:
+            identity = json.dumps([compiled["prompt_hash"], compiled["exemplar_ids"], seed,
+                self.executor.backend_mode, self.settings.quail_endpoint, self.settings.quail_model,
+                store.table("traces").version, store.table("spans").version,
+                [row["trace_id"] for row in target_rows]])
+            fingerprint = hashlib.blake2b(identity.encode(), digest_size=16).hexdigest()
+            if not dry_run and fingerprint != preview_id:
+                raise ValueError("The examples, taxonomy or target changed. Preview the run again.")
+            extra = {"preview_id": fingerprint, "instruction": compiled["instruction_text"],
+                     "backend": self.executor.backend_mode, "model": self.settings.quail_model}
         if dry_run or not target_rows:
+            tokens = explain.estimated_tokens
+            if review:
+                tokens += window_tbl.num_rows * (len(compiled["instruction_text"]) // 4)
             return {
+                **extra,
                 "status": "preview" if dry_run else "empty",
                 "total_rows": len(target_rows),
                 "windows": window_tbl.num_rows,
-                "estimated_tokens": explain.estimated_tokens if target_rows else 0,
-                "estimated_usd": explain.estimated_usd if target_rows else 0,
+                "estimated_tokens": tokens if target_rows else 0,
+                "estimated_usd": (round(tokens / 125000 / 3600 * 3.10, 5) if review else explain.estimated_usd) if target_rows else 0,
                 "sql_text": compiled["compiled_sql"],
                 "explain_plan": explain.plan_text,
             }
@@ -340,7 +370,7 @@ class ErrorAnalysisLoop:
             "run_id": run_id,
             "prompt_version_id": pv["prompt_version_id"],
             "quail_query_id": query_id,
-            "run_type": "open_code_uncoded" if mode == "uncoded_first" else "open_code_refresh",
+            "run_type": "assisted" if review else "open_code_uncoded" if mode == "uncoded_first" else "open_code_refresh",
             "model": self.settings.quail_model,
             "device": self.settings.quail_device,
             "status": "running",
@@ -383,6 +413,8 @@ class ErrorAnalysisLoop:
                 },
             )
             coded_traces: dict[str, dict[str, Any]] = {}
+            seen = set()
+            windows = set()
             started = time.monotonic()
 
             def _remember(metrics: dict[str, Any]) -> None:
@@ -409,7 +441,7 @@ class ErrorAnalysisLoop:
                     tables={"trace_windows": window_tbl},
                     batch_rows=32,
                     task_kind="open_code",
-                    context={"rows": target_rows, "notes": notes},
+                    context={"rows": target_rows, "notes": notes, "assisted": bool(review)},
                 ):
                     last_metrics = {**metrics, "wall_s": round(time.monotonic() - started, 3)}
                     if not batch_rows:
@@ -418,6 +450,9 @@ class ErrorAnalysisLoop:
                     fresh_for_batch: list[dict[str, Any]] = []
                     for r in batch_rows:
                         tid = r.get("trace_id") or ""
+                        if review:
+                            seen.add(tid)
+                            windows.add(r["window_id"])
                         if not tid or r.get("state") == "no_issue":
                             continue
                         prev = coded_traces.get(tid)
@@ -438,6 +473,10 @@ class ErrorAnalysisLoop:
                                     "evidence_quote": r.get("evidence_quote", ""),
                                 }
                             )
+                    if review:
+                        completed = len(seen)
+                        _remember(last_metrics)
+                        continue
                     if not fresh_for_batch:
                         _remember(last_metrics)
                         continue
@@ -471,7 +510,21 @@ class ErrorAnalysisLoop:
                     for t in target_rows
                     if t["trace_id"] not in coded_traces
                 ]
-                if unflagged:
+                if review:
+                    if windows != set(window_tbl["window_id"].to_pylist()) or seen != {r["trace_id"] for r in target_rows}:
+                        raise ValueError("Quail returned an incomplete set of windows. No drafts saved.")
+                    drafts = [
+                        {**r, "run_id": run_id, "prompt_version_id": pv["prompt_version_id"]}
+                        for r in coded_traces.values()
+                    ] + unflagged
+                    held = set(review["sample"])
+                    review["predictions"] = {r["trace_id"]: r for r in drafts if r["trace_id"] in held}
+                    protected = rounds.protected_ids(store)
+                    if held & protected:
+                        raise ValueError("The review sample changed during coding. Preview and run again.")
+                    excluded = held | protected
+                    await store.append_code_batch([r for r in drafts if r["trace_id"] not in excluded])
+                elif unflagged:
                     await store.append_code_batch(unflagged)
                 completed = len(target_rows)
                 await store.upsert_run(
@@ -479,7 +532,7 @@ class ErrorAnalysisLoop:
                         **run_row,
                         "status": "succeeded",
                         "completed_rows": completed,
-                        "metrics_json": json.dumps(last_metrics),
+                        "metrics_json": json.dumps({**last_metrics, "review": review} if review else last_metrics),
                         "finished_at": utc_now(),
                     }
                 )

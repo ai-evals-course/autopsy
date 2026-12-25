@@ -196,6 +196,18 @@ export default function App() {
     } finally {setPending(false);}
   };
 
+  function reviewRound(batch: ReviewQueue) {
+    const next = batch.hits.find(h => !h.verdict);
+    if (!next) return;
+    setLiveDrawerOpen(false);
+    setActiveRun(null);
+    setQueue(batch);
+    setCodeWalk(null);
+    setBlind(true);
+    setTab("axial-codes");
+    open(next.trace_id);
+  }
+
   function groupNotes(filter: string, sample?: ReviewQueue) {
     back();
     setTab("axial-codes");
@@ -678,8 +690,11 @@ export default function App() {
             {stoppingRun ? "Stopping…" : "Stop Quail query"}
           </button>
         ) : (
-          <button className="btn btn-sm" onClick={() => void handleStartCoding()}>
-            Quail open coding
+          <button className="btn btn-sm" onClick={() => {
+            back(); setComparePair(null); setTab("axial-codes"); setLiveDrawerOpen(false);
+            requestAnimationFrame(()=>window.scrollTo(0,0));
+          }}>
+            Assisted open coding
           </button>
         )}
         <button
@@ -881,7 +896,7 @@ export default function App() {
               onGroup={groupNotes}
               review={queue && queueIndex >= 0 && !comparePair &&
             <ReviewBar key={openTraceId} dataset={dataset} queue={queue} index={queueIndex} blind={blind}
-              update={setQueue} next={() => void step(1)} finish={back} group={() => groupNotes("", queue)} />}
+              update={setQueue} next={() => void step(1)} finish={back} group={() => queue.mode === "round" ? back() : groupNotes("", queue)} />}
               dataset={dataset}
               traceId={openTraceId}
               reloadKey={reviewTick}
@@ -890,7 +905,7 @@ export default function App() {
               codeCursor={cursor}
               onUnreviewed={unreviewed}
               onCodeStep={step}
-              blind={blind} setBlind={setBlind}
+              independent={queue?.mode === "round"} blind={blind} setBlind={setBlind}
               startQueue={startQueue}
               onBack={back}
               onOpenTrace={(id,t) => {setQueue(null); setCodeWalk(null); open(id,t);}}
@@ -925,7 +940,9 @@ export default function App() {
               onStartCompare={(l, r) => setComparePair([l, r])}
             />
           ) : tab === "axial-codes" ? (
-            <AxialCodesView key={dataset}
+            <AxialCodesView key={dataset + (activeRun?.status === "succeeded" ? activeRun.run_id : "")}
+              review={reviewRound} regroup={q=>setGrouping({filter:"",sample:q})}
+              running={codingBusy} legacy={handleStartCoding}
               groupFilter={grouping?.filter} sample={grouping?.sample} onCloseGroup={()=>setGrouping(undefined)}
               dataset={dataset}
               startQueue={startQueue}

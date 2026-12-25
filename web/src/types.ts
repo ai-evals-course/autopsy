@@ -136,6 +136,7 @@ export interface ComparePayload {
 }
 
 export interface AxialCodeItem {
+  updated_at: string;
   axial_code_id: string;
   slug: string;
   name: string;
@@ -190,7 +191,8 @@ export type QueueMode = "estimate" | "misses" | "unannotated" | "outliers" | "sa
 export type StartQueue = (mode: QueueMode, source?: string, seed?: number, size?: number) => void;
 
 export interface ReviewQueue {
-  mode: QueueMode;
+  assisted?: boolean;
+  mode: QueueMode | "round";
   filters:Record<string,string>;
   hits: Array<{trace_id: string; position?:number; turn?: number; reason: string; verdict?: string}>;
   scope: string;
@@ -199,3 +201,20 @@ export interface ReviewQueue {
   population: number;
   label: string;
 }
+
+export type CodingRound =
+  | {
+      stage: "prepare";
+      annotated: number;
+      categories: number;
+      remaining: number;
+      selected: string[];
+      options: {id:string; name:string; trace_id:string; turn:number; note:string; label:string}[];
+    }
+  | {
+      stage: "review" | "regroup";
+      run_id: string;
+      queue: ReviewQueue;
+      predictions?: Record<string,{state:string;raw_code:string;explanation:string;evidence_turn:number}>;
+      verdicts?: Record<string,string>;
+    };

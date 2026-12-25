@@ -49,7 +49,7 @@ class Assessment(BaseModel):
     revision: str
     verdict: Literal["match", "miss", "unsure", "issue", "ok", "clear"]
     turn: int = 0
-    mode: QueueMode = "sample"
+    mode: QueueMode | Literal["round"] = "sample"
     seed: int = 42
     population: int = 0
     filters: dict[str, str] = Field(default_factory=dict)
@@ -87,7 +87,7 @@ def record(store: DatasetStore, assessment: Assessment):
         raise ValueError("The definition changed. Reopen the queue to review the latest version.")
     expected = (
         "review"
-        if assessment.mode in GENERAL
+        if assessment.mode == "round" or assessment.mode in GENERAL
         else "ann_"
         if assessment.mode == "similar"
         else "ax_"

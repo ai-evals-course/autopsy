@@ -251,3 +251,66 @@ def test_approving_a_group_checks_the_reviewed_notes_and_preserves_provenance(cl
     assert category["proposed_by"] == "agent"
     assert category["trace_ids"] == [tid]
     assert category["status"] == "active"
+
+
+def test_round_requires_a_new_note_and_decision_per_trace_before_regrouping(client):
+    baseline = client.get(api + "/round").json()["annotated"]
+    current = client.post(api + "/round/manual").json()
+    batch = current["queue"]
+    assert len(batch["hits"]) == 30 and "predictions" not in current
+    finish = api + "/round/" + current["run_id"] + "/finish"
+    assert client.post(finish).status_code == 400
+    assert client.post(api + "/round/manual").status_code == 400
+    assert client.post(api + "/runs", json={"dry_run": True}).status_code == 400
+    first = batch["hits"][0]
+    assert decide(client, batch, first, "ok").status_code == 400
+    client.post(
+        api + "/annotations",
+        json={"trace_id": first["trace_id"], "note_text": "Model draft", "author": "agent"},
+    ).raise_for_status()
+    assert decide(client, batch, first, "ok").status_code == 400
+    for hit in batch["hits"]:
+        client.post(
+            api + "/annotations",
+            json={"trace_id": hit["trace_id"], "turn_number": 1, "note_text": "No issue observed"},
+        ).raise_for_status()
+        assert decide(client, batch, hit, "ok").is_success
+    completed = client.get(api + "/round").json()
+    assert completed["stage"] == "regroup"
+    assert completed["predictions"] == {}
+    assert client.post(finish).json()["annotated"] == baseline + 30
+    next_round = client.post(api + "/round/manual").json()
+    assert not {h["trace_id"] for h in next_round["queue"]["hits"]} & set(completed["verdicts"])
+
+
+def test_a_reviewer_can_extend_an_existing_category_without_changing_its_rule(client):
+    category = next(
+        c
+        for c in client.get("/d/sample/axial-codes.json").json()["axial_codes"]
+        if c["status"] == "active"
+    )
+    tid = next(
+        h["trace_id"]
+        for h in queue(client, "random", size=60)["hits"]
+        if h["trace_id"] not in category["trace_ids"]
+    )
+    note = client.post(
+        api + "/annotations",
+        json={"trace_id": tid, "turn_number": 1, "note_text": "Another example"},
+    ).json()
+    body = {
+        "name": "New draft",
+        "annotation_ids": [note["annotation_id"]],
+        "extend_id": category["axial_code_id"],
+        "extend_revision": "stale",
+    }
+    assert client.post(api + "/axial-codes", json=body).status_code == 409
+    body["extend_revision"] = category["updated_at"]
+    client.post(api + "/axial-codes", json=body).raise_for_status()
+    revised = next(
+        c
+        for c in client.get("/d/sample/axial-codes.json").json()["axial_codes"]
+        if c["axial_code_id"] == category["axial_code_id"]
+    )
+    assert revised["definition"] == category["definition"]
+    assert set(revised["trace_ids"]) == {*category["trace_ids"], tid}

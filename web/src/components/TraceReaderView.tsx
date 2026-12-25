@@ -8,6 +8,7 @@ import { TurnSparkline } from "./TurnSparkline";
 export function TraceReaderView({
   dataset,
   blind,
+  independent,
   setBlind,
   startQueue,
   review,
@@ -25,6 +26,7 @@ export function TraceReaderView({
   dataset: string;
   review?: React.ReactNode;
   blind: boolean;
+  independent?: boolean;
   setBlind: (v: boolean) => void;
   startQueue: StartQueue;
   traceId: string;
@@ -109,7 +111,7 @@ export function TraceReaderView({
   }
   const [notice, setNotice] = useState("");
   const [reveal, setReveal] = useState(false);
-  const hidden = blind && !reveal;
+  const hidden = independent || (blind && !reveal);
   const [newNotes, setNewNotes] = useState<string[]>([]);
   const [undo, setUndo] = useState<AnnotationItem | null>(null);
   const generation = useRef(0);
@@ -461,7 +463,8 @@ export function TraceReaderView({
         <label>
           <input
             type="checkbox"
-            checked={blind}
+            disabled={independent}
+            checked={independent || blind}
             onChange={(e) => {
               setBlind(e.target.checked);
               setReveal(false);
@@ -469,7 +472,7 @@ export function TraceReaderView({
           />{" "}
           Blind review
         </label>
-        {blind && (
+        {blind && !independent && (
           <button className="btn btn-sm" onClick={() => setReveal(!reveal)}>
             {hidden ? "Reveal" : "Hide labels"}
           </button>
@@ -811,7 +814,7 @@ export function TraceReaderView({
       <div onMouseUp={captureSelection} onKeyUp={captureSelection}>
         {detail.turns.map((turn) => {
           const turnNotes = detail.annotations.filter(
-            (a) => a.turn_number === turn.turn && (!hidden || newNotes.includes(a.annotation_id)),
+            (a) => a.turn_number === turn.turn && (!hidden || newNotes.includes(a.annotation_id) || (independent && a.author !== "agent")),
           );
           const isComposing = composingTurn === turn.turn;
           if (

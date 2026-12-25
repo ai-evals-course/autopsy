@@ -241,7 +241,10 @@ class UpdateAnnotationRequest(BaseModel):
 
 
 class StartRunRequest(BaseModel):
-    run_type: Literal["open_code_uncoded", "open_code_refresh", "axial_apply", "divergence", "sql"] = (
+    example_ids: list[str] = Field(default_factory=list, max_length=12)
+    preview_id: str = ""
+    seed: int = 42
+    run_type: Literal["assisted", "open_code_uncoded", "open_code_refresh", "axial_apply", "divergence", "sql"] = (
         "open_code_uncoded"
     )
     sql_text: str | None = None
@@ -250,6 +253,8 @@ class StartRunRequest(BaseModel):
 
 
 class CreateAxialCodeRequest(BaseModel):
+    extend_id: str = ""
+    extend_revision: str = ""
     split_from: str = ""
     move_traces: list[str] = Field(default_factory=list)
     annotation_ids: list[str] = Field(default_factory=list)

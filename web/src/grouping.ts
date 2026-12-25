@@ -1,6 +1,7 @@
 import type { AnnotationItem } from "./types";
 
 export type Group = {
+  existing?: string;
   name: string;
   definition: string;
   notes: number[];

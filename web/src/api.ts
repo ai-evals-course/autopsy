@@ -1,6 +1,7 @@
 import type {
   AnnotationItem,
   ReviewQueue,
+  CodingRound,
   AxialCodeItem,
   ChartSpec,
   ComparePayload,
@@ -14,6 +15,10 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
     const txt = await res.text();
+    if (res.headers.get("content-type")?.includes("application/json")) {
+      const reason = JSON.parse(txt).detail;
+      if (typeof reason === "string") throw new Error(reason);
+    }
     throw new Error(`${res.status}: ${txt}`);
   }
   return res.json() as Promise<T>;
@@ -235,6 +240,16 @@ export const api = {
     req<{ instruction_text: string; compiled_sql: string; explain: { estimated_wall_s: number; estimated_usd: number; model: string } }>(
       `/api/v1/datasets/${dataset}/prompt-preview`,
     ),
+
+  codingRound: (dataset:string, action = "") =>
+    req<CodingRound>(`/api/v1/datasets/${dataset}/round${action}`, {method:action ? "POST" : "GET"}),
+
+  assisted: (dataset:string, examples:string[], previewId = "") =>
+    req<Estimate & {preview_id:string;instruction:string;backend:string;model:string;windows:number;total_rows:number}>(
+      `/api/v1/datasets/${dataset}/runs`, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({run_type:"assisted", dry_run:!previewId, example_ids:examples, preview_id:previewId}),
+      }),
 
   startOpenCoding: (dataset: string, runType: "open_code_uncoded" | "open_code_refresh" = "open_code_uncoded", dry_run = false) =>
     req<Estimate & { run_id: string; total_rows: number; estimated_tokens: number; windows: number; status: string }>(`/api/v1/datasets/${dataset}/runs`, {

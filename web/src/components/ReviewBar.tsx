@@ -23,6 +23,7 @@ export function ReviewBar({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const independent = queue.mode === "round";
   const hit = queue.hits[index];
   const choices =
     queue.scope === "review"
@@ -53,9 +54,16 @@ export function ReviewBar({
       });
       update({
         ...queue,
-        hits: queue.hits.map((h) => (h === hit ? { ...h, verdict: verdict === "clear" ? undefined : verdict } : h)),
+        hits: queue.hits.map((h) =>
+          h === hit ? { ...h, verdict: verdict === "clear" ? undefined : verdict } : h,
+        ),
       });
-      if (verdict !== "clear" && index + 1 < queue.hits.length) next();
+      if (
+        verdict !== "clear" &&
+        index + 1 < queue.hits.length &&
+        (!independent || reviewed + Number(!hit.verdict) < queue.hits.length)
+      )
+        next();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -74,12 +82,18 @@ export function ReviewBar({
   return (
     <div className="filter-box review-bar">
       <strong>
-        {queue.scope === "review" ? "What did the user want? Note the first place the conversation went off track, if any." : queue.label}
+        {independent
+          ? "Save a note first, then decide." +
+            (queue.assisted ? " AI drafts stay hidden until the whole sample is reviewed." : "")
+          : queue.scope === "review"
+            ? "What did the user want? Note the first place the conversation went off track, if any."
+            : queue.label}
       </strong>
       <div className="actions">
         <span className="muted">
           {blind ? "Blind review" : hit.reason} · {reviewed}/{queue.hits.length} checked
-          {["sample", "audit", "estimate", "random", "unannotated"].includes(queue.mode) && ` · seed ${queue.seed}`}
+          {["sample", "audit", "estimate", "random", "unannotated"].includes(queue.mode) &&
+            ` · seed ${queue.seed}`}
         </span>
         {choices.map(([value, name]) => (
           <button
@@ -99,16 +113,16 @@ export function ReviewBar({
         )}
         {queue.scope === "review" && reviewed === n && (
           <button className="btn btn-sm btn-primary" disabled={busy} onClick={group}>
-            Group notes
+            {independent ? "Revisit taxonomy" : "Group notes"}
           </button>
         )}
-        {index + 1 < queue.hits.length ? (
+        {independent && reviewed === n ? null : index + 1 < queue.hits.length ? (
           <button className="btn btn-sm btn-ghost" disabled={busy} onClick={next}>
             Skip →
           </button>
         ) : (
           <button className="btn btn-sm" disabled={busy} onClick={finish}>
-            Finish review
+            {independent ? "Pause review" : "Finish review"}
           </button>
         )}
       </div>
@@ -124,7 +138,7 @@ export function ReviewBar({
                 : `${yes}/${n} match (${percent(proportion)}) · ${n === queue.population ? "full review" : `approximate 95% Wilson interval ${percent(center - half)}–${percent(center + half)} assuming independent traces`}`}
             </div>
           ) : (
-            queue.mode !== "random" && " · Targeted sample. Use counts for discovery only."
+            !independent && queue.mode !== "random" && " · Targeted sample. Use counts for discovery only."
           )}
         </div>
       )}

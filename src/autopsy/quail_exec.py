@@ -458,7 +458,11 @@ class QuailExecutor:
         cleaned = [_strip_table_prefixes(r) for r in raw_rows]
         if task_kind == "open_code":
             lookup = {r["trace_id"]: r for r in ctx.get("rows", []) if "trace_id" in r}
-            return [normalize_open_code_row(r, lookup) for r in cleaned]
+            predictions = [normalize_open_code_row(r, lookup) for r in cleaned]
+            if ctx.get("assisted"):
+                for prediction, row in zip(predictions, cleaned):
+                    prediction["window_id"] = row.get("window_id")
+            return predictions
         if task_kind == "axial_apply":
             lookup = {r["trace_id"]: r for r in ctx.get("rows", []) if "trace_id" in r}
             axial_codes = ctx.get("axial_codes", [])
