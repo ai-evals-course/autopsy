@@ -176,7 +176,7 @@ def build_charts_payload(store: DatasetStore) -> dict[str, Any]:
 
 
 async def propose_axial_codes_with_agent(store: DatasetStore) -> list[dict[str, Any]]:
-    """Synthesize active open codes into candidate Axial Codes."""
+    """Write a candidate for each distinct active machine label."""
     from autopsy.store import slugify
 
     existing = {a["slug"] for a in store.list_axial_codes(include_archived=True)}

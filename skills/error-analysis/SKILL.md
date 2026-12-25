@@ -44,6 +44,10 @@ For example, in the τ² telecom demo, `tr_8af1f410` gives a number ending in 20
 
 Read `ea_list_notes`, `ea_list_categories` and `ea_discovery`. Check the last batches for new behaviors. Seek a fresh slice before concluding a plateau represents saturation. Group related observations into a named pattern (an axial code). Propose a definition, inclusion and exclusion rules, a typical case and a near miss. Cite IDs and turns. Keep unrelated causes separate. Allow multiple behaviors in one trace. Leave unclear cases ungrouped.
 
+Offer two groupings of the same observations once the reviewer asks for help. **Behavior** names specific actions or omissions. **Error type** combines actions that violate the same rule and call for the same correction. For example, separate unsupported refund deadlines for returns and exchanges in the first draft. Combine them in the second if both need the same policy check. Exclude a cancellation whose policy supports the deadline. Avoid topics such as “refunds,” speculative causes and catchalls.
+
+Cite the original notes and a near miss for each group when available. Explain which examples change groups and why the distinction might affect the fix. Leave ordinary successes and uncertainty out of failure groups. Offer one draft if a second would only rename groups. Let the reviewer choose, move examples, rewrite rules or reject both. Only the reviewer approves groups. For a structured browser request, return only the requested JSON with the supplied note numbers as citations.
+
 Use `ea_queue(mode="similar", source=annotation_id)` to find shared terms. Inspect candidates before labeling them. Use `mode="counterexamples"` with a category ID to look for tagged successes and related untagged cases. Seek failures without the behavior and successes with it. Check alternative paths, grader errors, recovery and differences in task mix. Split categories when examples need different fixes. Merge categories only when the boundary and intervention agree.
 
 ## Scale and validate

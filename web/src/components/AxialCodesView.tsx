@@ -1,8 +1,9 @@
 import { Provider, ProviderHint, useProvider } from "./Provider";
 import { useEffect, useRef, useState } from "react";
 import { api, costPreview } from "../api";
-import type { AnnotationItem, AxialCodeItem, ChartSpec, StartQueue } from "../types";
+import type { AnnotationItem, AxialCodeItem, ChartSpec, ReviewQueue, StartQueue } from "../types";
 import { MosaicChart } from "./MosaicChart";
+import { GroupNotes } from "./GroupNotes";
 import { SimpleChart } from "./SimpleChart";
 
 function CategoryEditor({
@@ -10,18 +11,23 @@ function CategoryEditor({
   item,
   split,
   initialFilter,
+  sample,
+  refresh,
   close,
 }: {
   dataset: string;
   item: AxialCodeItem | null;
   split?: AxialCodeItem;
   initialFilter?: string;
+  sample?: ReviewQueue;
+  refresh: () => void;
   close: (saved: boolean) => void;
 }) {
   const agent = useProvider();
   const controller = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState("");
   useEffect(() => () => controller.current?.abort(), []);
+  const [manual, setManual] = useState(false);
   const [notes, setNotes] = useState<AnnotationItem[]>([]);
   const [ids, setIds] = useState<string[]>([]);
   const [name, setName] = useState(item?.name || "");
@@ -34,9 +40,12 @@ function CategoryEditor({
     if (!item)
       void api
         .listAnnotations(dataset)
-        .then((r) => setNotes(r.annotations))
+        .then((r) => {
+          const scope = sample && new Set(sample.hits.map(h => h.trace_id));
+          setNotes(r.annotations.filter(n => !scope || scope.has(n.trace_id)).reverse());
+        })
         .catch((e) => setError(String(e)));
-  }, [dataset, item]);
+  }, [dataset, item, sample]);
   async function suggest() {
     setDraft("");
     setBusy(true);
@@ -91,6 +100,22 @@ function CategoryEditor({
       setBusy(false);
     }
   }
+  if (!item && !split && !manual && !error) {
+    return (
+      <GroupNotes
+        agent={agent}
+        dataset={dataset}
+        notes={notes}
+        sample={sample}
+        filter={filter}
+        setFilter={setFilter}
+        manual={() => setManual(true)}
+        refresh={refresh}
+        close={() => close(false)}
+      />
+    );
+  }
+
   return (
     <section className="filter-box category-editor">
       {split && (
@@ -225,6 +250,7 @@ export function AxialCodesView({
   dataset,
   totalTraces,
   groupFilter,
+  sample,
   onCloseGroup,
   startQueue,
   onJumpToAxialFilter,
@@ -232,6 +258,7 @@ export function AxialCodesView({
   dataset: string;
   totalTraces: number;
   groupFilter?: string;
+  sample?: ReviewQueue;
   onCloseGroup: () => void;
   startQueue: StartQueue;
   onJumpToAxialFilter: (slug: string) => void;
@@ -471,6 +498,8 @@ export function AxialCodesView({
           item={editing}
           split={split}
           initialFilter={groupFilter}
+          sample={split ? undefined : sample}
+          refresh={() => void load().catch((e) => setBanner(String(e)))}
           close={(saved) => {
             setEditing(undefined);
             setSplit(undefined);
@@ -504,11 +533,10 @@ export function AxialCodesView({
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 && (
+            {items.length === 0 && editing === undefined && (
               <tr>
                 <td colSpan={6} className="muted" style={{ padding: "18px 14px", fontSize: 13 }}>
-                  Start with <strong>Group notes</strong>. Select observations of the same behavior, name the pattern
-                  and define its boundaries.
+                  Start with <strong>Group notes</strong>. Compare proposed behaviors and error types or group your notes manually.
                 </td>
               </tr>
             )}
@@ -527,6 +555,7 @@ export function AxialCodesView({
                 </td>
                 <td>
                   <div style={{ fontWeight: 600, color: "var(--ink-em)" }}>{item.name}</div>
+                  {item.proposed_by === "agent" && <small className="muted">AI proposal</small>}
                 </td>
                 <td
                   style={{

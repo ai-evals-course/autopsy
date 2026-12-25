@@ -253,6 +253,7 @@ class CreateAxialCodeRequest(BaseModel):
     split_from: str = ""
     move_traces: list[str] = Field(default_factory=list)
     annotation_ids: list[str] = Field(default_factory=list)
+    note_versions: dict[str, str] | None = None
     name: str = Field(min_length=1)
     definition: str = ""
     open_codes: list[str] = Field(default_factory=list)

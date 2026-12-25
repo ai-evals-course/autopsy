@@ -971,3 +971,23 @@ details summary {
 .sample-options .btn {margin-top:5px}
 .nb-gutter select {min-width:0;max-width:100%}
 .reading-header summary {cursor:pointer}
+
+.grouping {background:var(--subtle); padding:16px}
+.grouping summary {cursor:pointer}
+.plan-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(395px,100%),1fr)); gap:14px}
+.plan-row {background:white; padding:12px; border-radius:5px}
+.plan-grid .plan-row {border-top:1px solid var(--border); padding:12px 0}
+.plan-grid .actions {margin:2px 0 12px}
+.plan-row[open] > summary {margin-bottom:10px}
+.plan-row > input,.plan-row > textarea {display:block; width:100%; margin-bottom:8px}
+.group-note {display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--border-subtle)}
+.group-note .mono {font-size:11px}
+.group-note select {max-width:min(34%,310px)}
+.group-note details {font-size:12px; color:var(--ink-muted)}
+.plan-row > .actions {margin-top:10px}
+.grouping .plan-row {border-left:0; margin:0}
+.grouping summary {font:500 13px/1.5 var(--sans); color:var(--ink-strong)}
+.grouping .rule {display:block; margin:4px 0; color:var(--ink-muted); font-weight:400}
+.grouping .difference {font-size:12px; color:var(--teal)}
+.grouping .group-note select {width:105px}
+.grouping [role=alert] {color:var(--crimson)}

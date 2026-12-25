@@ -98,7 +98,7 @@ export default function App() {
     }
   };
 
-  const [groupFilter,setGroupFilter]=useState<string | undefined>();
+  const [grouping, setGrouping] = useState<{filter: string; sample?: ReviewQueue}>();
   const [offset, setOffset] = useState(Number(initial.get("offset")) || 0);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -196,10 +196,10 @@ export default function App() {
     } finally {setPending(false);}
   };
 
-  function groupNotes(filter: string) {
+  function groupNotes(filter: string, sample?: ReviewQueue) {
     back();
     setTab("axial-codes");
-    setGroupFilter(filter);
+    setGrouping({filter, sample});
     requestAnimationFrame(() => window.scrollTo(0, 0));
   }
 
@@ -264,7 +264,7 @@ export default function App() {
 
   function switchDataset(slug: string) {
     navigation.current++;
-    setDataset(slug); setGroupFilter(undefined);
+    setDataset(slug); setGrouping(undefined);
     setBlind(false); setError(""); setPending(false);
     setTraceData(null);
     setOpenCodes([]);
@@ -881,7 +881,7 @@ export default function App() {
               onGroup={groupNotes}
               review={queue && queueIndex >= 0 && !comparePair &&
             <ReviewBar key={openTraceId} dataset={dataset} queue={queue} index={queueIndex} blind={blind}
-              update={setQueue} next={() => void step(1)} finish={back} group={() => groupNotes("")} />}
+              update={setQueue} next={() => void step(1)} finish={back} group={() => groupNotes("", queue)} />}
               dataset={dataset}
               traceId={openTraceId}
               reloadKey={reviewTick}
@@ -925,8 +925,8 @@ export default function App() {
               onStartCompare={(l, r) => setComparePair([l, r])}
             />
           ) : tab === "axial-codes" ? (
-            <AxialCodesView
-              groupFilter={groupFilter} onCloseGroup={()=>setGroupFilter(undefined)}
+            <AxialCodesView key={dataset}
+              groupFilter={grouping?.filter} sample={grouping?.sample} onCloseGroup={()=>setGrouping(undefined)}
               dataset={dataset}
               startQueue={startQueue}
               totalTraces={traceData?.total_dataset_traces ?? 0}

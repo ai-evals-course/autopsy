@@ -85,6 +85,7 @@ export interface TurnItem {
 
 export interface AnnotationItem {
   annotation_id: string;
+  updated_at: string;
   related_turns?: number[];
   related_notes?: string[];
   quoted_excerpt: string;

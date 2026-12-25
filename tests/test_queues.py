@@ -220,3 +220,34 @@ def test_a_failed_tool_outranks_a_shared_task_with_a_different_error(tmp_path):
         assert hits[0]["trace_id"] == "different_task"
         assert hits[0]["reason"].startswith("Same tool reported an error")
         assert hits[1]["reason"].startswith("Shared terms")
+
+
+def test_approving_a_group_checks_the_reviewed_notes_and_preserves_provenance(client):
+    tid = queue(client, "random", size=1)["hits"][0]["trace_id"]
+    note = client.post(
+        api + "/annotations",
+        json={"trace_id": tid, "turn_number": 1, "note_text": "Changed the identifier"},
+    ).json()
+    key = note["annotation_id"]
+    proposal = {
+        "name": "Changes valid identifiers",
+        "definition": "Include altered IDs. Exclude user corrections.",
+        "annotation_ids": [key],
+        "note_versions": {key: note["updated_at"]},
+        "proposed_by": "agent",
+    }
+    changed = client.patch(
+        api + "/annotations/" + key, json={"note_text": "Dropped a required prefix"}
+    ).json()
+    assert client.post(api + "/axial-codes", json=proposal).status_code == 409
+
+    def categories():
+        return client.get("/d/sample/axial-codes.json").json()["axial_codes"]
+
+    assert all(c["name"] != proposal["name"] for c in categories())
+    proposal["note_versions"][key] = changed["updated_at"]
+    assert client.post(api + "/axial-codes", json=proposal).is_success
+    category = next(c for c in categories() if c["name"] == proposal["name"])
+    assert category["proposed_by"] == "agent"
+    assert category["trace_ids"] == [tid]
+    assert category["status"] == "active"

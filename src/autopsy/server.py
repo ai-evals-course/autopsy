@@ -528,6 +528,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         selected = [a for a in ds.list_annotations() if a["annotation_id"] in ids]
         if len(selected) != len(ids):
             raise HTTPException(409, "Some notes have been deleted. Refresh and retry.")
+        if body.note_versions is not None and body.note_versions != {
+            a["annotation_id"]: a["updated_at"] for a in selected
+        }:
+            raise HTTPException(409, "Notes changed during review. Reopen Group notes to review the latest evidence.")
         move=set(body.move_traces)
         if body.split_from or move:
             tagged={r["trace_id"] for r in ds.read_rows("trace_axial_codes") if r["axial_code_id"] == body.split_from}

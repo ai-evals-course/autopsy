@@ -208,7 +208,7 @@ def ea_list_open_codes(dataset: str) -> str:
 
 @tool
 async def ea_propose_axial_codes(dataset: str) -> str:
-    """Synthesize active open codes and notes into candidate Axial Codes."""
+    """Write one candidate per distinct machine label. Use ea_list_notes for draft groupings."""
     ds = _dataset(dataset)
     items = await propose_axial_codes_with_agent(ds)
     return json.dumps({"dataset": dataset, "axial_codes": items}, indent=2)
