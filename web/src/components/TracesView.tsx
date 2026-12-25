@@ -85,9 +85,9 @@ export function TracesView({
   onOpenTrace: (id: string, focusTurn?: number) => void;
   onStartCompare: (left: string, right: string) => void;
 }) {
-  const [size, setSize] = useState(10);
+  const [size, setSize] = useState(30);
   const [seed, setSeed] = useState(42);
-  const [random, setRandom] = useState(false);
+  const [random, setRandom] = useState(true);
   if (!data) return <p className="muted">Loading traces…</p>;
 
   const qs = new URLSearchParams();
@@ -142,11 +142,15 @@ export function TracesView({
         }}
       >
         <strong style={{ color: "var(--ink-em)" }}>{data.total_dataset_traces} traces</strong>
+        {rCounts.uncoded === data.total_dataset_traces && !data.filters.axial_codes.length ? (
+          <span>Start with a sample. Read each conversation and write what you notice before choosing categories.</span>
+        ) : <>
         <span style={{ color: "var(--pass)" }}>{rCounts.accepted ?? 0} accepted</span>
         <span style={{ color: "var(--plum)" }}>{rCounts.ai_draft ?? 0} AI draft</span>
         <span style={{ color: "var(--warn)" }}>{rCounts.stale ?? 0} stale (older pass)</span>
         <span>{rCounts.uncoded ?? 0} uncoded</span>
         <span className="soft">{rCounts.no_issue ?? 0} no AI flag</span>
+        </>}
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
@@ -185,7 +189,7 @@ export function TracesView({
             </label>
             <p>
               {random
-                ? "Draw uniformly from all filtered traces, including prior reviews."
+                ? "Draw uniformly from all matching traces, including prior reviews."
                 : "Cycle through domains, models and outcomes across all matching pages. Use varied samples for discovery."}
             </p>
             <button className="btn btn-sm" onClick={() => startQueue("unannotated", "", seed, size)}>

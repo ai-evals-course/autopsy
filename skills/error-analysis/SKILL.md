@@ -14,6 +14,12 @@ Lead with the decision the reviewer faces. A single trace can answer a question 
 - Check the available tools. Browser mode supplies the dataset and limits access to reads and chart previews. Terminal mode can use `ea_list_datasets` and `ea_show_in_ui`. Use supplied excerpts and state coverage limits when tools are absent.
 - Start with a human observation during learning or independent review. Offer **Blind review** before showing model labels or grader results. Give direct assistance when asked.
 
+## Start when nobody knows what failed
+
+Begin with a user goal and a sample from the full population. Leave grader outcomes, model names, AI labels and proposed categories hidden. Read the conversation in order. Write a short note in the reviewer’s words at the first supported problem. Record recoveries, ordinary successes and genuine uncertainty too. A red tool result may reflect a typo the user corrected. A fluent answer may make a promise the policy never makes.
+
+Encourage the domain expert to annotate about 30 traces before showing suggestions. Treat the count as a starting point. Keep the notes open-ended. Read them together, propose groups, then revisit each group with a near miss. Keep counts from the original sample separate from later targeted searches. Use a known incident for a focused investigation only when the reviewer brings one.
+
 ## Choose a question and sample
 
 1. State the task in the user's words and an observable success condition. Separate grader outcome, observed state, process quality and suspected cause. A failed command may precede a recovery. Treat missing outcomes as unknown.

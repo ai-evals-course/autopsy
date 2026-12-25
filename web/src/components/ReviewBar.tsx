@@ -10,6 +10,7 @@ export function ReviewBar({
   update,
   next,
   finish,
+  group,
 }: {
   dataset: string;
   queue: ReviewQueue;
@@ -18,6 +19,7 @@ export function ReviewBar({
   update: (queue: ReviewQueue) => void;
   next: () => void;
   finish: () => void;
+  group: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,7 +74,7 @@ export function ReviewBar({
   return (
     <div className="filter-box review-bar">
       <strong>
-        {queue.scope === "review" ? "Did you see a problem? Add a note beside the relevant turn." : queue.label}
+        {queue.scope === "review" ? "What did the user want? Note the first place the conversation went off track, if any." : queue.label}
       </strong>
       <div className="actions">
         <span className="muted">
@@ -93,6 +95,11 @@ export function ReviewBar({
         {hit.verdict && (
           <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => void decide("clear")}>
             Undo
+          </button>
+        )}
+        {queue.scope === "review" && reviewed === n && (
+          <button className="btn btn-sm btn-primary" disabled={busy} onClick={group}>
+            Group notes
           </button>
         )}
         {index + 1 < queue.hits.length ? (

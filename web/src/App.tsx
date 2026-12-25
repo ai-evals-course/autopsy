@@ -189,16 +189,23 @@ export default function App() {
       }
       setQueue(result);
       setCodeWalk(null);
-      setBlind(["audit","estimate"].includes(mode) || (!["audit","estimate"].includes(queue?.mode || "") && blind));
+      setBlind(sampling || ["audit", "estimate"].includes(mode));
       open(result.hits[0].trace_id, result.hits[0].turn);
     } catch (e) {
       setError(String(e));
     } finally {setPending(false);}
   };
 
+  function groupNotes(filter: string) {
+    back();
+    setTab("axial-codes");
+    setGroupFilter(filter);
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }
+
   function back() {
     navigation.current++;
-    if (["audit","estimate"].includes(queue?.mode || "")) setBlind(false);
+    if (queue) setBlind(false);
     setOpenTraceId(null);
     setQueue(null);
     setCodeWalk(null);
@@ -686,19 +693,19 @@ export default function App() {
       <nav className="tab-bar">
         <button
           className={`tab-btn ${tab === "traces" && !openTraceId && !comparePair ? "active" : ""}`}
-          onClick={() => { navigation.current++; if(["audit","estimate"].includes(queue?.mode || "")) setBlind(false); setQueue(null); setCodeWalk(null); setTab("traces"); setOpenTraceId(null); setComparePair(null); }}
+          onClick={() => { navigation.current++; if (queue) setBlind(false); setQueue(null); setCodeWalk(null); setTab("traces"); setOpenTraceId(null); setComparePair(null); }}
         >
           Traces ({traceData?.total_dataset_traces ?? 0})
         </button>
         <button
           className={`tab-btn ${tab === "axial-codes" && !openTraceId && !comparePair ? "active" : ""}`}
-          onClick={() => { navigation.current++; if(["audit","estimate"].includes(queue?.mode || "")) setBlind(false); setQueue(null); setCodeWalk(null); setTab("axial-codes"); setOpenTraceId(null); setComparePair(null); }}
+          onClick={() => { navigation.current++; if (queue) setBlind(false); setQueue(null); setCodeWalk(null); setTab("axial-codes"); setOpenTraceId(null); setComparePair(null); }}
         >
           Axial Codes ({traceData?.filters.axial_codes.length ?? 0})
         </button>
         <button
           className={`tab-btn ${tab === "dashboard" && !openTraceId && !comparePair ? "active" : ""}`}
-          onClick={() => { navigation.current++; if(["audit","estimate"].includes(queue?.mode || "")) setBlind(false); setQueue(null); setCodeWalk(null); setTab("dashboard"); setOpenTraceId(null); setComparePair(null); }}
+          onClick={() => { navigation.current++; if (queue) setBlind(false); setQueue(null); setCodeWalk(null); setTab("dashboard"); setOpenTraceId(null); setComparePair(null); }}
         >
           Dashboard &amp; Agent{draftCharts.length > 0 ? ` (${draftCharts.length})` : ""}
         </button>
@@ -871,10 +878,10 @@ export default function App() {
             />
           ) : openTraceId ? (
             <TraceReaderView
-              onGroup={(filter)=>{back();setTab("axial-codes");setGroupFilter(filter);window.scrollTo(0,0);}}
+              onGroup={groupNotes}
               review={queue && queueIndex >= 0 && !comparePair &&
             <ReviewBar key={openTraceId} dataset={dataset} queue={queue} index={queueIndex} blind={blind}
-              update={setQueue} next={() => void step(1)} finish={back} />}
+              update={setQueue} next={() => void step(1)} finish={back} group={() => groupNotes("")} />}
               dataset={dataset}
               traceId={openTraceId}
               reloadKey={reviewTick}

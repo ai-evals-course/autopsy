@@ -21,7 +21,7 @@ uv run --no-sync autopsy demo
 
 ## Workflow
 
-1. **Start a review.** Click **Review 10 varied traces**. Autopsy draws unreviewed cases from across the filtered dataset and cycles through available domains, models and outcomes. **Sample settings** lets you change the size and seed, draw uniformly at random, review unannotated traces or find outliers by turn count, duration and tool errors. Varied samples help discover patterns. Record the sample method before reporting a rate.
+1. **Start a review.** Click **Review 30 random traces** with filters cleared. Autopsy draws from the whole dataset and hides grades, models and prior notes. Read in order. Write what the user wanted and the first place the conversation went off track, if any. A recovered tool error may be harmless. A plausible answer can still be wrong. **Sample settings** lets you change the size and seed, cycle through domains, models and outcomes, review unannotated traces or find outliers by turn count, duration and tool errors. Varied samples help discover patterns. Record the sample method before reporting a rate.
 2. **Read and annotate.** Use **Blind review** to hide prior labels, notes, model and outcome. Select evidence or use **+ Note** in the left margin. Link any earlier constraint or later consequence. Record observations, suspicions and missing information separately. A short label for a behavior is an *open code*. Press Ctrl/⌘+Enter to save. The tab keeps unfinished drafts in session storage. Saving a note leaves labels unchanged. Only **Use as Quail example** includes a note in future coding prompts.
 
 ![Trace reader with turn-aligned notes and open code](assets/trace-reader.png)

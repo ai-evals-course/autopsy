@@ -110,6 +110,7 @@ export function TraceReaderView({
   const [notice, setNotice] = useState("");
   const [reveal, setReveal] = useState(false);
   const hidden = blind && !reveal;
+  const [newNotes, setNewNotes] = useState<string[]>([]);
   const [undo, setUndo] = useState<AnnotationItem | null>(null);
   const generation = useRef(0);
   const [focusTurn, setFocusTurn] = useState<number | null>(initialFocusTurn ?? null);
@@ -283,8 +284,8 @@ export function TraceReaderView({
           related_turns: related,
           related_notes: linked,
         });
-      else
-        await api.addAnnotation(
+      else {
+        const saved = await api.addAnnotation(
           dataset,
           traceId,
           noteText.trim(),
@@ -295,6 +296,8 @@ export function TraceReaderView({
           related,
           linked,
         );
+        setNewNotes(ids => [...ids, saved.annotation_id]);
+      }
       compose(null);
 
       await load();
@@ -807,7 +810,9 @@ export function TraceReaderView({
       {/* Jupyter-notebook-style sequential turns with LEFT-margin notes & Accept/Dismiss on AI open codes */}
       <div onMouseUp={captureSelection} onKeyUp={captureSelection}>
         {detail.turns.map((turn) => {
-          const turnNotes = hidden ? [] : detail.annotations.filter((a) => a.turn_number === turn.turn);
+          const turnNotes = detail.annotations.filter(
+            (a) => a.turn_number === turn.turn && (!hidden || newNotes.includes(a.annotation_id)),
+          );
           const isComposing = composingTurn === turn.turn;
           if (
             compact &&
@@ -942,13 +947,13 @@ export function TraceReaderView({
                         {ann.is_exemplar && " · example"}
                       </div>
                       <div className="actions">
-                        <button className="text-action" onClick={() => startQueue("similar", ann.annotation_id)}>
+                        {!hidden && <button className="text-action" onClick={() => startQueue("similar", ann.annotation_id)}>
                           Find similar
-                        </button>
+                        </button>}
                         <button className="text-action" onClick={() => compose(turn.turn, ann)}>
                           Edit
                         </button>
-                        {!ann.suggested_code && (
+                        {!hidden && !ann.suggested_code && (
                           <button
                             className="text-action"
                             title="Use a local phrase or your selected assistant"
