@@ -59,6 +59,16 @@ test("horizontal overview waveform and uncovered audio gap detection flag unlogg
   assert.equal(gaps.length, 1);
   assert.equal(gaps[0].lane, "caller");
   assert.ok(gaps[0].start_ms <= 1050 && gaps[0].end_ms >= 1450);
+
+  // Separate uncovered spans with a covered transcript between them must NOT merge
+  const samples2 = new Float32Array(3000);
+  for (let i = 100; i < 700; i++) samples2[i] = 0.6;
+  for (let i = 900; i < 1200; i++) samples2[i] = 0.6;
+  for (let i = 1350; i < 2000; i++) samples2[i] = 0.6;
+  const buf2 = { sampleRate: rate, duration: 3, getChannelData: () => samples2 };
+  const ev2 = [{ type: "session.input_transcript.delta", event: { delta: "ok" }, start_ms: 850, end_ms: 1250, text: "ok" }];
+  const splitGaps = uncoveredRegions("caller", buf2, ev2);
+  assert.equal(splitGaps.length, 2);
 });
 
 test("link nested backend calls to delegations and results by ID, never proximity", () => {

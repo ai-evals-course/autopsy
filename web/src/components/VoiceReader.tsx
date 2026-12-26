@@ -4,9 +4,11 @@ import { useVoiceAudio, type Speaker } from "./useVoiceAudio";
 import {
   clusters,
   eventsFor,
+  formatSpanDuration,
   groupText,
   horizontalWaveform,
   isDelta,
+  isTranscriptEvent,
   labels,
   lanes,
   related,
@@ -35,6 +37,14 @@ const ZOOM_LEVELS = [
   { id: "compact", label: "Compact", scale: 28 },
   { id: "detailed", label: "Detailed", scale: 56 },
 ] as const;
+
+type ZoomId = (typeof ZOOM_LEVELS)[number]["id"];
+
+function readInitialScale(): number {
+  const param = new URLSearchParams(window.location.search).get("density");
+  const match = ZOOM_LEVELS.find((z) => z.id === param);
+  return match ? match.scale : 28;
+}
 
 function PlayIcon() {
   return (
@@ -108,7 +118,7 @@ const OverviewTracks = memo(function OverviewTracks({
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(position)}
-        title="Click or drag anywhere to jump across the full call"
+        title="Click or drag to jump across the call"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           handlePointer(e);
@@ -166,7 +176,7 @@ const OverviewTracks = memo(function OverviewTracks({
         )}
 
         <div className="vr-ov-playhead" style={{ left: pct(position) }} />
-        <div className="vr-ov-axis mono">
+        <div className="vr-ov-axis tabular">
           {ticks.map((t) => (
             <span key={t}>{shortSeconds(t * duration)}</span>
           ))}
@@ -229,15 +239,22 @@ function Wave({
 
 function GroupLabel({ group }: { group: VoiceEvent[] }) {
   const first = group[0];
-  const types = [...new Set(group.map((e) => shortEventType(e.type)))];
   const text = groupText(group);
+  const nonTranscriptTypes = [
+    ...new Set(group.filter((e) => !isTranscriptEvent(e)).map((e) => shortEventType(e.type))),
+  ];
+  const distinctNonDelta = group.filter((e) => !isDelta(e)).length;
 
   return (
     <>
-      <span className="vr-type">
+      <span className="vr-type tabular">
         <span className="vr-type-time">{seconds(first.start_ms)}</span>
-        <span className="vr-type-name">{types.join(", ")}</span>
-        {group.length > 1 && <span className="vr-count">×{group.length}</span>}
+        {nonTranscriptTypes.length > 0 ? (
+          <span className="vr-type-name">{nonTranscriptTypes.join(", ")}</span>
+        ) : !text ? (
+          <span className="vr-type-name">{shortEventType(first.type)}</span>
+        ) : null}
+        {distinctNonDelta > 1 && <span className="vr-count">{distinctNonDelta} events</span>}
       </span>
       {text && <span className="vr-text">{text}</span>}
     </>
@@ -272,14 +289,14 @@ const EventLane = memo(function EventLane({
   // Combine clustered event cards and untranscribed-audio callouts with gentle anti-overlap placement
   const placed = useMemo(() => {
     const groups = clusters(events, scale);
-    const charsPerLine = lane === "background" ? 18 : 32;
+    const charsPerLine = lane === "background" ? 18 : 34;
     const items: Array<
       | { kind: "group"; key: string; rawTop: number; estH: number; group: VoiceEvent[] }
       | { kind: "gap"; key: string; rawTop: number; estH: number; gap: AudioGap }
     > = groups.map((g) => {
       const text = groupText(g);
       const lines = text ? Math.min(3, Math.ceil(text.length / charsPerLine)) : 0;
-      const estH = 28 + lines * 20;
+      const estH = 26 + lines * 19;
       return { kind: "group", key: g[0].id, rawTop: y(g[0].start_ms, scale), estH, group: g };
     });
 
@@ -288,7 +305,7 @@ const EventLane = memo(function EventLane({
         kind: "gap",
         key: `gap-${gap.lane}-${gap.start_ms}`,
         rawTop: y(gap.start_ms, scale),
-        estH: 30,
+        estH: 28,
         gap,
       });
     }
@@ -306,7 +323,7 @@ const EventLane = memo(function EventLane({
       }
     }
     return out;
-  }, [events, gaps, scale]);
+  }, [events, gaps, scale, lane]);
 
   return (
     <div className={"vr-lane " + lane}>
@@ -341,7 +358,7 @@ const EventLane = memo(function EventLane({
               className="vr-event"
               key={item.key}
               style={{ top: item.top }}
-              title={`${item.group[0].type}${groupText(item.group) ? ": " + groupText(item.group) : ""}`}
+              title={`${shortEventType(item.group[0].type)} (${seconds(item.group[0].start_ms)})`}
               aria-pressed={!!selected && item.group.includes(selected)}
               onClick={() => onSelect(item.group[0])}
             >
@@ -352,14 +369,12 @@ const EventLane = memo(function EventLane({
               className="vr-gap-card"
               key={item.key}
               style={{ top: item.top }}
-              title={`Audible ${labels[item.gap.lane].toLowerCase()} waveform with no transcript (${seconds(item.gap.start_ms)}–${seconds(item.gap.end_ms)}). Click to listen and note.`}
+              title={`Audible ${labels[item.gap.lane].toLowerCase()} waveform with no transcript (${seconds(item.gap.start_ms)}–${seconds(item.gap.end_ms)}). Click to listen.`}
               onClick={() => onPlayGap(item.gap)}
             >
               <PlayIcon />
-              <span className="vr-gap-label">No transcript</span>
-              <span className="mono vr-gap-time">
-                {((item.gap.end_ms - item.gap.start_ms) / 1000).toFixed(1)}s
-              </span>
+              <span>No transcript</span>
+              <span className="tabular vr-gap-time">{formatSpanDuration(item.gap.end_ms - item.gap.start_ms)}</span>
             </button>
           ),
         )}
@@ -372,7 +387,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const tracks = (detail.metadata?.voice_tracks ?? []) as Speaker[];
   const events = useMemo(() => eventsFor(detail), [detail]);
   const columns = useMemo(() => lanes.map((lane) => events.filter((e) => e.lane === lane)), [events]);
-  const [scale, setScale] = useState<number>(28);
+  const [scale, setScale] = useState<number>(readInitialScale);
   const [turn, setTurn] = useState(initialTurn ?? events[0]?.turn);
   const [follow, setFollow] = useState(true);
   const [draft, setDraft] = useState("");
@@ -380,6 +395,8 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [viewRange, setViewRange] = useState<[number, number]>([0, 20000]);
+  const [expandedLists, setExpandedLists] = useState<Record<string, boolean>>({});
+  const [showAllNotes, setShowAllNotes] = useState(false);
   const timeline = useRef<HTMLDivElement>(null);
   const inspector = useRef<HTMLDivElement>(null);
   const noteBox = useRef<HTMLTextAreaElement>(null);
@@ -412,8 +429,13 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const links = useMemo(() => (selected ? events.filter((e) => related(selected, e)) : []), [events, selected]);
 
   const fragments = useMemo(() => group.filter(isDelta), [group]);
+  // Only list "Events at this point" when there are distinct non-delta events beyond a single stitched phrase
+  const distinctGroupEvents = useMemo(
+    () => (group.length > 1 && fragments.length < group.length ? group.filter((e) => !isDelta(e) || e === fragments[0]) : []),
+    [group, fragments],
+  );
   const lists: [string, VoiceEvent[]][] = [
-    ["Events at this point", group.length > 1 ? group : []],
+    ["Events at this point", distinctGroupEvents],
     ["Linked events", links],
   ];
 
@@ -458,6 +480,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const select = useCallback(
     (event: VoiceEvent, scroll = false) => {
       setTurn(event.turn);
+      setExpandedLists({});
       seek(event.start_ms, false);
       if (scroll) reveal(event.start_ms);
       if (inspector.current && !scroll) inspector.current.scrollTop = 0;
@@ -480,6 +503,16 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
     },
     [seek, duration, reveal],
   );
+
+  function setDensity(id: ZoomId, nextScale: number) {
+    setScale(nextScale);
+    const params = new URLSearchParams(window.location.search);
+    if (id === "compact") params.delete("density");
+    else params.set("density", id);
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+    requestAnimationFrame(() => reveal(position));
+  }
 
   function jumpNextGap() {
     if (!allGaps.length) return;
@@ -513,69 +546,74 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const tickStep = scale <= 18 ? 5 : scale <= 32 ? 2 : 1;
   const hasBg = columns[2].length > 0;
   const visibleLanes = hasBg ? lanes : (["caller", "model"] as const);
+  const phraseText = fragments.length > 1 ? groupText(fragments) : "";
+  const selectedText = phraseText || selected?.text || "";
+  const selectedEndMs =
+    fragments.length > 1 ? fragments[fragments.length - 1].end_ms : selected ? selected.end_ms : 0;
+  const visibleAnnotations = showAllNotes ? detail.annotations : detail.annotations.slice(0, 6);
 
   return (
     <section className="voice-reader" aria-label="Voice trace">
       <div className="vr-controls">
-        <button
-          className="btn btn-primary"
-          disabled={!available.length}
-          onClick={() => seek(position >= duration ? 0 : position, !playing)}
-        >
-          {playing ? <PauseIcon /> : <PlayIcon />}
-          <span>{playing ? "Pause" : "Play"}</span>
-        </button>
-        <span className="tabular muted" style={{ fontSize: 12.5 }}>
-          {seconds(position)} / {seconds(duration)}
-        </span>
-        {available.length > 0 && (
-          <select
-            aria-label="Listen to"
-            value={available.length === 1 ? available[0] : mode}
-            onChange={(e) => seek(position, playing, duration, e.target.value as Speaker | "both")}
+        <div className="vr-ctrl-group">
+          <button
+            className="btn btn-primary vr-play-btn"
+            disabled={!available.length}
+            onClick={() => seek(position >= duration ? 0 : position, !playing)}
           >
-            {available.length === 2 && <option value="both">Both voices</option>}
-            {tracks
-              .filter((l) => audio.buffers[l])
-              .map((l) => (
-                <option key={l} value={l}>
-                  {labels[l]} only
-                </option>
-              ))}
-          </select>
-        )}
-        <div className="vr-zoom" role="group" aria-label="Timeline density">
-          {ZOOM_LEVELS.map((z) => (
-            <button
-              key={z.id}
-              type="button"
-              className={`chip ${scale === z.scale ? "active" : ""}`}
-              onClick={() => {
-                setScale(z.scale);
-                requestAnimationFrame(() => reveal(position));
-              }}
+            {playing ? <PauseIcon /> : <PlayIcon />}
+            <span>{playing ? "Pause" : "Play"}</span>
+          </button>
+          <span className="tabular muted vr-clock">
+            {seconds(position)} / {shortSeconds(duration)}
+          </span>
+          {available.length > 0 && (
+            <select
+              aria-label="Listen to"
+              value={available.length === 1 ? available[0] : mode}
+              onChange={(e) => seek(position, playing, duration, e.target.value as Speaker | "both")}
             >
-              {z.label}
-            </button>
-          ))}
+              {available.length === 2 && <option value="both">Both voices</option>}
+              {tracks
+                .filter((l) => audio.buffers[l])
+                .map((l) => (
+                  <option key={l} value={l}>
+                    {labels[l]} only
+                  </option>
+                ))}
+            </select>
+          )}
         </div>
-        <label className="vr-follow">
-          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-          <span>Follow</span>
-        </label>
+
+        <div className="vr-ctrl-group">
+          <div className="vr-zoom" role="group" aria-label="Timeline density">
+            {ZOOM_LEVELS.map((z) => (
+              <button
+                key={z.id}
+                type="button"
+                aria-pressed={scale === z.scale}
+                onClick={() => setDensity(z.id, z.scale)}
+              >
+                {z.label}
+              </button>
+            ))}
+          </div>
+          <label className="vr-follow">
+            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            <span>Follow</span>
+          </label>
+        </div>
+
         <div style={{ flex: 1 }} />
         {audio.loading && <span className="muted">Loading recordings…</span>}
         {allGaps.length > 0 && (
           <button
             type="button"
-            className="btn btn-sm vr-gap-jump"
+            className="btn vr-gap-jump tabular"
             title="Audio peaks with no transcript — jump to the next untranscribed segment"
             onClick={jumpNextGap}
           >
-            <span className="vr-swatch" aria-hidden="true" />
-            <span>
-              {allGaps.length} untranscribed ↓
-            </span>
+            {allGaps.length} untranscribed ↓
           </button>
         )}
         {audio.errors.map((l) => (
@@ -585,187 +623,204 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
         ))}
       </div>
 
-      {available.length > 0 && (
-        <OverviewTracks
-          buffers={audio.buffers}
-          columns={columns}
-          gaps={gapsBySpeaker}
-          duration={duration}
-          position={position}
-          viewRange={viewRange}
-          onSeek={(ms, play) => {
-            seek(ms, Boolean(play ?? playing));
-            reveal(ms);
-          }}
-        />
-      )}
+      <div className="vr-shell">
+        {available.length > 0 && (
+          <OverviewTracks
+            buffers={audio.buffers}
+            columns={columns}
+            gaps={gapsBySpeaker}
+            duration={duration}
+            position={position}
+            viewRange={viewRange}
+            onSeek={(ms, play) => {
+              seek(ms, Boolean(play ?? playing));
+              reveal(ms);
+            }}
+          />
+        )}
 
-      <div className="vr-body">
-        <div className="vr-scroll">
-          <div className={`vr-head vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}>
-            <div className="vr-head-time">Time</div>
-            {visibleLanes.map((l) => (
-              <div key={l} className={l}>
-                <span>{labels[l]}</span>
-                {l !== "background" && !tracks.includes(l) && <small className="vr-no-rec">No recording</small>}
-              </div>
-            ))}
-          </div>
-          <div
-            ref={timeline}
-            className="vr-timeline"
-            tabIndex={0}
-            aria-label="Voice timeline"
-            onScroll={updateViewRange}
-          >
-            <div
-              className={`vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}
-              style={{ height, backgroundSize: `100% ${tickStep * scale}px` }}
-            >
-              <div className="vr-ruler">
-                {Array.from({ length: Math.floor(duration / 1000 / tickStep) + 1 }, (_, i) => (
-                  <button
-                    key={i}
-                    style={{ top: i * tickStep * scale }}
-                    onClick={() => seek(i * tickStep * 1000, playing)}
-                  >
-                    {i * tickStep}s
-                  </button>
-                ))}
-              </div>
-              {visibleLanes.map((lane, i) => (
-                <EventLane
-                  key={lane}
-                  lane={lane}
-                  events={columns[i]}
-                  gaps={lane !== "background" ? gapsBySpeaker[lane] : []}
-                  buffer={lane !== "background" ? audio.buffers[lane] : undefined}
-                  scale={scale}
-                  selected={selected}
-                  onSelect={select}
-                  onListen={listen}
-                  onPlayGap={playGap}
-                />
+        <div className="vr-body">
+          <div className="vr-scroll">
+            <div className={`vr-head vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}>
+              <div className="vr-head-time">Time</div>
+              {visibleLanes.map((l) => (
+                <div key={l} className={l}>
+                  <span>{labels[l]}</span>
+                  {l !== "background" && !tracks.includes(l) && <small className="vr-no-rec">No recording</small>}
+                </div>
               ))}
-              <div className="vr-cursor" style={{ top: y(position, scale) }} />
+            </div>
+            <div
+              ref={timeline}
+              className="vr-timeline"
+              tabIndex={0}
+              aria-label="Voice timeline"
+              onScroll={updateViewRange}
+            >
+              <div
+                className={`vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}
+                style={{ height, backgroundSize: `100% ${tickStep * scale}px` }}
+              >
+                <div className="vr-ruler tabular">
+                  {Array.from({ length: Math.floor(duration / 1000 / tickStep) + 1 }, (_, i) => (
+                    <button
+                      key={i}
+                      style={{ top: i * tickStep * scale }}
+                      onClick={() => seek(i * tickStep * 1000, playing)}
+                    >
+                      {shortSeconds(i * tickStep * 1000)}
+                    </button>
+                  ))}
+                </div>
+                {visibleLanes.map((lane, i) => (
+                  <EventLane
+                    key={lane}
+                    lane={lane}
+                    events={columns[i]}
+                    gaps={lane !== "background" ? gapsBySpeaker[lane] : []}
+                    buffer={lane !== "background" ? audio.buffers[lane] : undefined}
+                    scale={scale}
+                    selected={selected}
+                    onSelect={select}
+                    onListen={listen}
+                    onPlayGap={playGap}
+                  />
+                ))}
+                <div className="vr-cursor" style={{ top: y(position, scale) }} />
+              </div>
             </div>
           </div>
-        </div>
-        <aside>
-          <div className="vr-inspector" ref={inspector}>
-            {selected ? (
-              <>
-                <div className={"vr-heading " + selected.lane}>
-                  <span>{labels[selected.lane]}</span>
-                  <span className="tabular" style={{ fontWeight: 400 }}>
-                    {seconds(selected.start_ms)}
-                    {selected.end_ms > selected.start_ms && `–${seconds(selected.end_ms)}`}
-                  </span>
-                </div>
-                <strong className="mono" style={{ fontSize: 12 }}>
-                  {selected.type}
-                </strong>
-                {selected.text && <p>{selected.text}</p>}
-                {available.length > 0 && (
-                  <button className="btn btn-sm" onClick={() => playEvent(selected)}>
-                    <PlayIcon />
-                    <span>{selected.end_ms > selected.start_ms ? "Play clip" : "Play from event"}</span>
-                  </button>
-                )}
-                {fragments.length > 1 && (
-                  <>
-                    <h4>Transcript</h4>
-                    <p>{groupText(fragments)}</p>
-                    {available.length > 0 && (
-                      <button className="btn btn-sm" onClick={() => playEvent(fragments[0], fragments.at(-1)!.end_ms)}>
-                        <PlayIcon />
-                        <span>Play phrase</span>
-                      </button>
-                    )}
-                  </>
-                )}
-                <details key={selected.id}>
-                  <summary>Source event</summary>
-                  <pre>{JSON.stringify(selected.event, null, 2)}</pre>
-                </details>
-                {lists.map(
-                  ([title, list]) =>
-                    list.length > 0 && (
+          <aside>
+            <div className="vr-inspector" ref={inspector}>
+              {selected ? (
+                <>
+                  <div className={"vr-heading " + selected.lane}>
+                    <span>{labels[selected.lane]}</span>
+                    <span className="tabular" style={{ fontWeight: 400 }}>
+                      {seconds(selected.start_ms)}
+                      {selectedEndMs > selected.start_ms && `–${seconds(selectedEndMs)}`}
+                    </span>
+                  </div>
+                  <div className="vr-event-title">{shortEventType(selected.type)}</div>
+                  {selectedText && <p>{selectedText}</p>}
+                  {available.length > 0 && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={() =>
+                        fragments.length > 1
+                          ? playEvent(fragments[0], fragments[fragments.length - 1].end_ms)
+                          : playEvent(selected)
+                      }
+                    >
+                      <PlayIcon />
+                      <span>{selectedEndMs > selected.start_ms ? "Play clip" : "Play from event"}</span>
+                    </button>
+                  )}
+                  <details className="vr-raw" key={selected.id}>
+                    <summary>Source event</summary>
+                    <pre>{JSON.stringify(selected.event, null, 2)}</pre>
+                  </details>
+                  {lists.map(([title, list]) => {
+                    if (!list.length) return null;
+                    const expanded = !!expandedLists[title];
+                    const shown = expanded ? list : list.slice(0, 6);
+                    return (
                       <div key={title}>
                         <h4>{title}</h4>
-                        {list.map((e) => (
+                        {shown.map((e) => (
                           <button
                             className={"vr-link " + e.lane}
                             key={e.id}
                             aria-pressed={e === selected}
                             onClick={() => select(e, true)}
                           >
-                            <span className="vr-link-time">{seconds(e.start_ms)}</span>
+                            <span className="vr-link-time tabular">{seconds(e.start_ms)}</span>
                             <span className="vr-link-type">{shortEventType(e.type)}</span>
                             {e.text && <span className="vr-link-text">{e.text}</span>}
                           </button>
                         ))}
+                        {!expanded && list.length > 6 && (
+                          <button
+                            type="button"
+                            className="text-action"
+                            style={{ marginTop: 4 }}
+                            onClick={() => setExpandedLists((m) => ({ ...m, [title]: true }))}
+                          >
+                            Show more ({list.length - 6} more)
+                          </button>
+                        )}
                       </div>
-                    ),
-                )}
-              </>
-            ) : (
-              <span className="muted">No event selected.</span>
-            )}
-          </div>
-          <div className="vr-notes">
-            <h4>
-              Note at <span className="tabular">{seconds(anchor?.ms ?? position)}</span>
-            </h4>
-            <textarea
-              ref={noteBox}
-              rows={2}
-              aria-label="Voice note"
-              placeholder="What did you hear?"
-              value={draft}
-              disabled={saving}
-              onChange={(e) => {
-                const value = e.target.value;
-                setDraft(value);
-                const active = (ev: VoiceEvent) => position >= ev.start_ms && position <= ev.end_ms;
-                const event = selected && active(selected) ? selected : events.find(active);
-                setAnchor(value ? anchor ?? { ms: position, turn: event?.turn ?? 0 } : null);
-              }}
-            />
-            <button className="btn btn-sm" disabled={saving || !draft.trim()} onClick={save}>
-              Save note
-            </button>
-            {error && (
-              <div role="alert" style={{ color: "var(--crimson)", marginTop: 6 }}>
-                {error}
-              </div>
-            )}
-            {detail.annotations.map((a) => {
-              const match = /^\[(\d+\.\d+) s\]/.exec(a.note_text);
-              const ms = match ? Number(match[1]) * 1000 : events.find((e) => e.turn === a.turn_number)?.start_ms;
-              return (
-                <div className="vr-note" key={a.annotation_id}>
-                  <button
-                    className="vr-link"
-                    disabled={ms == null}
-                    onClick={() => {
-                      if (ms != null) {
-                        seek(ms, false);
-                        reveal(ms);
-                        setTurn(a.turn_number);
-                      }
-                    }}
-                  >
-                    {a.note_text}
-                  </button>
-                  <button className="nb-note-del vr-note-del" onClick={() => onDelete(a.annotation_id)}>
-                    Delete
-                  </button>
+                    );
+                  })}
+                </>
+              ) : (
+                <span className="muted">No event selected.</span>
+              )}
+            </div>
+            <div className="vr-notes">
+              <h4>
+                Note at <span className="tabular">{seconds(anchor?.ms ?? position)}</span>
+              </h4>
+              <textarea
+                ref={noteBox}
+                rows={2}
+                aria-label="Voice note"
+                placeholder="What did you hear?"
+                value={draft}
+                disabled={saving}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDraft(value);
+                  const active = (ev: VoiceEvent) => position >= ev.start_ms && position <= ev.end_ms;
+                  const event = selected && active(selected) ? selected : events.find(active);
+                  setAnchor(value ? anchor ?? { ms: position, turn: event?.turn ?? 0 } : null);
+                }}
+              />
+              <button className="btn btn-sm" disabled={saving || !draft.trim()} onClick={save}>
+                Save note
+              </button>
+              {error && (
+                <div role="alert" style={{ color: "var(--crimson)", marginTop: 6 }}>
+                  {error}
                 </div>
-              );
-            })}
-          </div>
-        </aside>
+              )}
+              {visibleAnnotations.map((a) => {
+                const match = /^\[(\d+\.\d+) s\]/.exec(a.note_text);
+                const ms = match ? Number(match[1]) * 1000 : events.find((e) => e.turn === a.turn_number)?.start_ms;
+                return (
+                  <div className="vr-note" key={a.annotation_id}>
+                    <button
+                      className="vr-link"
+                      disabled={ms == null}
+                      onClick={() => {
+                        if (ms != null) {
+                          seek(ms, false);
+                          reveal(ms);
+                          setTurn(a.turn_number);
+                        }
+                      }}
+                    >
+                      {a.note_text}
+                    </button>
+                    <button className="nb-note-del vr-note-del" onClick={() => onDelete(a.annotation_id)}>
+                      Delete
+                    </button>
+                  </div>
+                );
+              })}
+              {!showAllNotes && detail.annotations.length > 6 && (
+                <button
+                  type="button"
+                  className="text-action"
+                  style={{ marginTop: 6 }}
+                  onClick={() => setShowAllNotes(true)}
+                >
+                  Show more ({detail.annotations.length - 6} more)
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
     </section>
   );

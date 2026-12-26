@@ -6,10 +6,33 @@ export const labels = { caller: "Caller", model: "Voice model", background: "Bac
 export const lanes = ["caller", "model", "background"] as const;
 export const px = 68; // default pixels per second for legacy helpers/tests
 export const y = (ms: number, scale = px) => (ms * scale) / 1000;
-export const seconds = (ms: number) => (ms / 1000).toFixed(2) + " s";
+
+/** Clock timestamp with tenths of a second: 0:05.2, 4:46.8 */
+export const seconds = (ms: number) => {
+  const clamped = Math.max(0, ms);
+  const totalSec = clamped / 1000;
+  const mins = Math.floor(totalSec / 60);
+  const rem = totalSec - mins * 60;
+  return `${mins}:${rem.toFixed(1).padStart(4, "0")}`;
+};
+
+/** Whole-second clock tick for axes and rulers: 0:00, 0:06, 1:12, 4:47 */
 export const shortSeconds = (ms: number) => {
-  const s = ms / 1000;
-  return s >= 60 ? `${Math.floor(s / 60)}:${(s % 60).toFixed(0).padStart(2, "0")}` : `${s.toFixed(1)}s`;
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+};
+
+/** Compact duration for spans and gaps: 2.2s, 1m 14s */
+export const formatSpanDuration = (ms: number) => {
+  const s = Math.max(0, ms) / 1000;
+  if (s >= 60) {
+    const mins = Math.floor(s / 60);
+    const rem = Math.round(s % 60);
+    return rem ? `${mins}m ${rem}s` : `${mins}m`;
+  }
+  return `${s.toFixed(1)}s`;
 };
 
 interface Payload {
@@ -90,11 +113,16 @@ export function isTranscriptEvent(event: VoiceEvent) {
 }
 
 export function shortEventType(type: string) {
-  if (/input_transcript/i.test(type)) return "transcript";
-  if (/output_transcript/i.test(type)) return "transcript";
-  if (type === "response.output_item.done") return "tool call";
-  if (type === "function_call_output") return "tool result";
-  if (type === "session.delegation.created") return "delegation";
+  if (/input_transcript/i.test(type)) return "Transcript";
+  if (/output_transcript/i.test(type)) return "Transcript";
+  if (/transcript/i.test(type)) return "Transcript";
+  if (type === "response.output_item.done" || type === "function_call") return "Tool call";
+  if (type === "function_call_output") return "Tool result";
+  if (type === "session.delegation.created") return "Delegation";
+  if (/speech_started/i.test(type)) return "Speech started";
+  if (/speech_stopped/i.test(type)) return "Speech stopped";
+  if (/interrupt/i.test(type)) return "Interrupted";
+  if (/error/i.test(type)) return "Error";
   return type;
 }
 
@@ -192,12 +220,13 @@ export function horizontalWaveform(
 }
 
 // Detect sustained audible regions in a speaker's recording that have no transcript event covering them.
+// Brief pauses between untranscribed words are merged unless a covered transcript occurs between them.
 export function uncoveredRegions(
   lane: Speaker,
   buffer: AudioBuffer,
   events: VoiceEvent[],
-  minDurationMs = 300,
-  mergeGapMs = 350,
+  minDurationMs = 450,
+  mergeGapMs = 750,
   frameMs = 50,
 ): AudioGap[] {
   const data = buffer.getChannelData(0);
@@ -207,8 +236,13 @@ export function uncoveredRegions(
   const samplesPerFrame = (buffer.sampleRate * frameMs) / 1000;
   const raw: AudioGap[] = [];
   let current: AudioGap | null = null;
+  let sawCoveredSinceCurrent = false;
 
   for (let f = 0; f < frames; f++) {
+    if (covered[f]) {
+      if (current) sawCoveredSinceCurrent = true;
+      continue;
+    }
     const start = Math.floor(f * samplesPerFrame);
     const end = Math.min(data.length, Math.floor((f + 1) * samplesPerFrame));
     let peak = 0;
@@ -217,16 +251,16 @@ export function uncoveredRegions(
       const v = Math.abs(data[i]);
       if (v > peak) peak = v;
     }
-    const isGap = !covered[f] && peak >= 0.045;
-    if (isGap) {
+    if (peak >= 0.045) {
       const fStart = f * frameMs;
       const fEnd = (f + 1) * frameMs;
-      if (current && fStart - current.end_ms <= mergeGapMs) {
+      if (current && !sawCoveredSinceCurrent && fStart - current.end_ms <= mergeGapMs) {
         current.end_ms = fEnd;
         current.peak = Math.max(current.peak, peak);
       } else {
         if (current) raw.push(current);
         current = { lane, start_ms: fStart, end_ms: fEnd, peak };
+        sawCoveredSinceCurrent = false;
       }
     }
   }

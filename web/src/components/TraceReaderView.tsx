@@ -460,10 +460,12 @@ export function TraceReaderView({
             <span className="tabular muted meta-row" style={{ fontSize: 12.5 }}>
               <span>{detail.model}</span>
               <span>{detail.outcome || "unknown"}</span>
-              <span>
-                {detail.turn_count} {voice ? "events" : "turns"}
-              </span>
-              <span>{(detail.duration_ms / 1000).toFixed(1)} s</span>
+              {!voice && (
+                <>
+                  <span>{detail.turn_count} turns</span>
+                  <span>{(detail.duration_ms / 1000).toFixed(1)} s</span>
+                </>
+              )}
             </span>
             {detail.review_status === "uncoded" ? null : detail.review_status === "no_issue" ? (
               <span className="chip chip-pass chip-static">no AI issue</span>

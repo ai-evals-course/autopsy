@@ -19,7 +19,7 @@ export function parseTaskId(taskId: string): { leadParts: string[]; lead: string
   return { leadParts, lead: leadParts.join(" "), issues };
 }
 
-export function TaskId({ taskId, variant = "chips" }: { taskId: string; variant?: "chips" | "text" }) {
+export function TaskId({ taskId, variant = "text" }: { taskId: string; variant?: "chips" | "text" }) {
   const { leadParts, issues } = parseTaskId(taskId);
   if (issues.length === 0) {
     return (
@@ -28,33 +28,16 @@ export function TaskId({ taskId, variant = "chips" }: { taskId: string; variant?
       </span>
     );
   }
-  if (variant === "text") {
-    return (
-      <span className="mono muted task-id-list">
-        {leadParts.map((part, i) => (
-          <span key={`lead-${i}`} className="task-part">
-            {part}
-          </span>
-        ))}
-        {issues.map((issue, i) => (
-          <span key={`issue-${i}`} className="task-part">
-            {issue}
-          </span>
-        ))}
-      </span>
-    );
-  }
+  const className = variant === "chips" ? "muted task-id-list" : "muted task-id-list";
   return (
-    <span className="chip-row" style={{ minWidth: 0, maxWidth: "100%", alignItems: "center" }}>
-      <span className="mono muted task-id-list" style={{ fontSize: 12, lineHeight: "22px" }}>
-        {leadParts.map((part, i) => (
-          <span key={`lead-${i}`} className="task-part">
-            {part}
-          </span>
-        ))}
-      </span>
+    <span className={className} style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+      {leadParts.map((part, i) => (
+        <span key={`lead-${i}`} className="task-part" style={{ color: "var(--ink-strong)", fontWeight: 500 }}>
+          {part}
+        </span>
+      ))}
       {issues.map((issue, i) => (
-        <span key={`${issue}-${i}`} className="chip chip-static">
+        <span key={`issue-${i}`} className="task-part">
           {issue}
         </span>
       ))}
