@@ -1,7 +1,15 @@
 // Run with Node 22.6+ via node --experimental-strip-types --test tests/voiceTimeline.test.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clusters, eventsFor, groupText, related, waveform } from "../src/components/voiceTimeline.ts";
+import {
+  clusters,
+  eventsFor,
+  groupText,
+  horizontalWaveform,
+  related,
+  uncoveredRegions,
+  waveform,
+} from "../src/components/voiceTimeline.ts";
 
 const delta = (start_ms, text) => ({
   type: "session.input_transcript.delta", event: { delta: text },
@@ -31,6 +39,26 @@ test("the waveform comes from the recording even without logged speech", () => {
   assert.equal(waveform(buffer, [])[1], covered + outside);
   samples.fill(0);
   assert.deepEqual(waveform(buffer, []), ["", ""]);
+});
+
+test("horizontal overview waveform and uncovered audio gap detection flag unlogged speech", () => {
+  const rate = 1000;
+  const samples = new Float32Array(2000); // 2 seconds
+  // 0..400ms covered by transcript
+  for (let i = 50; i < 350; i++) samples[i] = 0.5;
+  // 1000..1500ms audible with NO transcript -> should be detected as an uncovered gap
+  for (let i = 1000; i < 1500; i++) samples[i] = 0.7;
+  const buffer = { sampleRate: rate, duration: 2, getChannelData: () => samples };
+  const events = [{ type: "session.input_transcript.delta", event: { delta: "Hi" }, start_ms: 0, end_ms: 400, text: "Hi" }];
+
+  const [normal, unlogged] = horizontalWaveform(buffer, events, 2000, 20);
+  assert.ok(normal.length > 0);
+  assert.ok(unlogged.length > 0);
+
+  const gaps = uncoveredRegions("caller", buffer, events);
+  assert.equal(gaps.length, 1);
+  assert.equal(gaps[0].lane, "caller");
+  assert.ok(gaps[0].start_ms <= 1050 && gaps[0].end_ms >= 1450);
 });
 
 test("link nested backend calls to delegations and results by ID, never proximity", () => {
