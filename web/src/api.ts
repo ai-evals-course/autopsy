@@ -203,11 +203,32 @@ export const api = {
   listAnnotations: (dataset: string) =>
     req<{ annotations: AnnotationItem[] }>(`/d/${dataset}/annotations.json`),
 
-  addAnnotation: (dataset: string, traceId: string, noteText: string, turnNumber = 0, quoted_excerpt = "", suggested_code = "", is_exemplar = false, related_turns:number[] = [], related_notes:string[] = []) =>
+  addAnnotation: (
+    dataset: string,
+    traceId: string,
+    noteText: string,
+    turnNumber = 0,
+    quoted_excerpt = "",
+    suggested_code = "",
+    is_exemplar = false,
+    related_turns: number[] = [],
+    related_notes: string[] = [],
+    trigger_rerun?: boolean,
+  ) =>
     req<AnnotationItem>(`/api/v1/datasets/${dataset}/annotations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ trace_id: traceId, note_text: noteText, turn_number: turnNumber, quoted_excerpt, suggested_code, is_exemplar, related_turns,related_notes }),
+      body: JSON.stringify({
+        trace_id: traceId,
+        note_text: noteText,
+        turn_number: turnNumber,
+        quoted_excerpt,
+        suggested_code,
+        is_exemplar,
+        related_turns,
+        related_notes,
+        trigger_rerun,
+      }),
     }),
 
   editAnnotation: (dataset: string, id: string, patch: Partial<AnnotationItem>) =>
@@ -233,8 +254,8 @@ export const api = {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     }),
 
-  deleteAnnotation: (dataset: string, annotationId: string) =>
-    req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/annotations/${annotationId}`, { method: "DELETE" }),
+  deleteAnnotation: (dataset: string, annotationId: string, triggerRerun = true) =>
+    req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/annotations/${annotationId}?trigger_rerun=${triggerRerun}`, { method: "DELETE" }),
 
   promptPreview: (dataset: string) =>
     req<{ instruction_text: string; compiled_sql: string; explain: { estimated_wall_s: number; estimated_usd: number; model: string } }>(

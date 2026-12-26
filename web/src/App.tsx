@@ -895,6 +895,7 @@ export default function App() {
             />
           ) : openTraceId ? (
             <TraceReaderView
+              rows={traceData?.dataset === dataset ? traceData.rows : undefined}
               onGroup={groupNotes}
               review={queue && queueIndex >= 0 && !comparePair &&
             <ReviewBar key={openTraceId} dataset={dataset} queue={queue} index={queueIndex} blind={blind}

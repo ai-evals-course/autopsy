@@ -433,6 +433,7 @@ export function TracesView({
                       <span className="mono soft" style={{ fontSize: 12 }}>
                         {row.model}
                       </span>
+                      {row.source_format === "voice" && <span className="chip chip-static">Voice</span>}
                       {row.duration_ms > 0 && (
                         <span className="mono soft" style={{ fontSize: 11.5 }}>
                           {(row.duration_ms / 1000).toFixed(1)}s

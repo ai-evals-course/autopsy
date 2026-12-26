@@ -19,6 +19,7 @@ from autopsy.importers.common import RawTrace, normalize_raw_trace
 from autopsy.importers.formats import parse_braintrust, parse_generic_jsonl, parse_langfuse
 from autopsy.importers.openclaw import parse_openclaw_jsonl
 from autopsy.importers.otlp import parse_otlp_json
+from autopsy.importers.voice import VoiceImportError, parse_voice, read_tracks
 from autopsy.store import DatasetStore
 
 
@@ -71,6 +72,7 @@ def parse_text_payload(
     *,
     fmt: str = "auto",
     source_name: str = "upload",
+    scrub_secrets: bool = True,
 ) -> tuple[str, list[RawTrace]]:
     text = raw_text.strip()
     if not text:
@@ -126,7 +128,15 @@ def parse_text_payload(
         return "langfuse", parse_langfuse(records)
     if chosen == "braintrust":
         return "braintrust", parse_braintrust(records)
-    return "jsonl", parse_generic_jsonl(records)
+    traces = parse_generic_jsonl(records)
+    for record, trace in zip(records, traces):
+        voice = record.get("voice")
+        if isinstance(voice, dict) and ("events" in voice or "tracks" in voice):
+            if not (record.get("id") or record.get("trace_id") or record.get("session_id")):
+                raise VoiceImportError("Each voice session needs a unique id")
+            parse_voice(trace, voice, scrub_secrets=scrub_secrets)
+    voice_only = traces and all(t.source_format == "voice" for t in traces)
+    return ("voice" if voice_only else "jsonl"), traces
 
 
 def import_text_into_store(
@@ -136,16 +146,25 @@ def import_text_into_store(
     fmt: str = "auto",
     source_name: str = "upload",
     scrub_secrets: bool = True,
+    archive: zipfile.ZipFile | None = None,
 ) -> dict[str, Any]:
-    detected, raw_traces = parse_text_payload(raw_text, fmt=fmt, source_name=source_name)
+    detected, raw_traces = parse_text_payload(
+        raw_text,
+        fmt=fmt,
+        source_name=Path(source_name).name if archive else source_name,
+        scrub_secrets=scrub_secrets,
+    )
+    audio: dict[str, dict[str, tuple[str, bytes]]] = {}
     trace_rows: list[dict[str, Any]] = []
     span_rows: list[dict[str, Any]] = []
     for rt in raw_traces:
         tr_row, sp_rows = normalize_raw_trace(rt, scrub_secrets=scrub_secrets)
+        if rt.audio_files and tr_row["trace_id"] not in audio:
+            audio[tr_row["trace_id"]] = read_tracks(rt.audio_files, archive, source_name)
         trace_rows.append(tr_row)
         span_rows.extend(sp_rows)
 
-    counts = store.add_traces_and_spans(trace_rows, span_rows)
+    counts = store.add_traces_and_spans(trace_rows, span_rows, audio=audio)
     return {"format": detected, **counts}
 
 
@@ -170,7 +189,12 @@ def import_zip_bytes_into_store(
                 continue
             raw_text = zf.read(info.filename).decode("utf-8", errors="replace")
             res = import_text_into_store(
-                store, raw_text, fmt=fmt, source_name=Path(info.filename).name, scrub_secrets=scrub_secrets
+                store,
+                raw_text,
+                fmt=fmt,
+                source_name=info.filename,
+                scrub_secrets=scrub_secrets,
+                archive=zf,
             )
             files_processed += 1
             if res["imported_traces"] > 0 or res["skipped_duplicates"] > 0:
