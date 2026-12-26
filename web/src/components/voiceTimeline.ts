@@ -163,12 +163,13 @@ export function clusters(events: VoiceEvent[], scale = px) {
   const collidePx = Math.min(64, Math.max(20, scale * 0.95));
   for (const event of events) {
     const last = groups.at(-1);
+    const midWord = previous ? !/[\s.!?]$/.test(previous.text) : false;
     const continues =
       isDelta(event) &&
       previous &&
       previous.type === event.type &&
       previous.event.item_id === event.event.item_id &&
-      event.start_ms - previous.end_ms <= 1200;
+      event.start_ms - previous.end_ms <= (midWord ? 1200 : 800);
     const sameInstant = last && y(event.start_ms - last[0].start_ms, scale) < collidePx;
     if (last && (continues || sameInstant)) last.push(event);
     else {
