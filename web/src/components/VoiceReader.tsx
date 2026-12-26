@@ -330,7 +330,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
           <div className="vr-inspector" ref={inspector}>
             {selected ? (
               <>
-                <div className={"vr-heading meta-inline " + selected.lane}>
+                <div className={"vr-heading " + selected.lane}>
                   <span>{labels[selected.lane]}</span>
                   <span className="mono" style={{ fontWeight: 400 }}>
                     {seconds(selected.start_ms)}

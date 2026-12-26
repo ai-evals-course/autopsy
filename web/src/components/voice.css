@@ -276,6 +276,10 @@
 }
 
 .vr-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   color: var(--color);
   font-weight: 600;
   margin-bottom: 5px;
