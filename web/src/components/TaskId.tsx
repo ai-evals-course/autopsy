@@ -1,8 +1,8 @@
-/** Split a tau2 task id into a short lead and the issue names that follow it. */
+/** Split a tau2 task id into lead fields and the issue names that follow them. */
 
-export function parseTaskId(taskId: string): { lead: string; issues: string[] } {
+export function parseTaskId(taskId: string): { leadParts: string[]; lead: string; issues: string[] } {
   const match = /^([^:]+):\[([^\]]+)\](.*)$/.exec(taskId);
-  if (!match) return { lead: taskId, issues: [] };
+  if (!match) return { leadParts: [taskId], lead: taskId, issues: [] };
   let rest = match[3];
   let persona = "";
   const personaMatch = /\[PERSONA:([^\]]*)\]\s*$/.exec(rest);
@@ -11,37 +11,33 @@ export function parseTaskId(taskId: string): { lead: string; issues: string[] } 
     rest = rest.slice(0, personaMatch.index);
   }
   const words = (s: string) => s.replaceAll("_", " ");
-  const lead = [match[1], words(match[2]), persona].filter(Boolean).join(" · ");
+  const leadParts = [match[1], words(match[2]), persona].filter(Boolean);
   const issues = rest
     .split("|")
     .map((s) => words(s.trim()))
     .filter(Boolean);
-  return { lead, issues };
+  return { leadParts, lead: leadParts.join(" "), issues };
 }
 
-export function TaskId({ taskId, variant = "chips" }: { taskId: string; variant?: "chips" | "text" }) {
-  const { lead, issues } = parseTaskId(taskId);
+export function TaskId({ taskId, variant = "text" }: { taskId: string; variant?: "chips" | "text" }) {
+  const { leadParts, issues } = parseTaskId(taskId);
   if (issues.length === 0) {
     return (
-      <span className="mono muted" style={{ overflowWrap: "anywhere" }}>
-        {lead}
+      <span className="mono muted task-part">
+        {leadParts[0]}
       </span>
     );
   }
-  if (variant === "text") {
-    return (
-      <span className="mono muted" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
-        {lead} · {issues.join(" · ")}
-      </span>
-    );
-  }
+  const className = variant === "chips" ? "muted task-id-list" : "muted task-id-list";
   return (
-    <span className="chip-row" style={{ minWidth: 0, maxWidth: "100%" }}>
-      <span className="mono muted" style={{ fontSize: 12, lineHeight: "22px" }}>
-        {lead}
-      </span>
+    <span className={className} style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+      {leadParts.map((part, i) => (
+        <span key={`lead-${i}`} className="task-part" style={{ color: "var(--ink-strong)", fontWeight: 500 }}>
+          {part}
+        </span>
+      ))}
       {issues.map((issue, i) => (
-        <span key={`${issue}-${i}`} className="chip chip-static">
+        <span key={`issue-${i}`} className="task-part">
           {issue}
         </span>
       ))}

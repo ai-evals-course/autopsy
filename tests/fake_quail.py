@@ -29,10 +29,12 @@ class FakeQuailExecutor(QuailExecutor):
         ctx = context or {}
         if task_kind == "open_code":
             raw_rows = []
-            for r in ctx.get("rows", []):
+            rows = tables["trace_windows"].to_pylist() if ctx.get("assisted") else ctx.get("rows", [])
+            for r in rows:
                 raw_rows.append(
                     {
                         "trace_id": r["trace_id"],
+                        "window_id": r.get("window_id"),
                         "known_code": "other_new_issue",
                         "open_code": "blind_retry_loop | turn 4 | Repeated failing command without fixing stderr.",
                     }

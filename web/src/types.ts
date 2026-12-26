@@ -1,4 +1,5 @@
 export interface TimelineSegment {
+  event?:string;
   turn: number;
   kind: "normal" | "tool" | "error" | "evidence";
   width: number;
@@ -6,6 +7,7 @@ export interface TimelineSegment {
 }
 
 export interface TraceAxialLink {
+  source:string;
   axial_code_id: string;
   slug: string;
   name: string;
@@ -15,6 +17,7 @@ export interface TraceAxialLink {
 }
 
 export interface TraceListRow {
+  source_format?: string;
   trace_id: string;
   external_id: string;
   task_id: string;
@@ -37,9 +40,12 @@ export interface TraceListRow {
   evidence_turn: number | null;
   axial_codes: TraceAxialLink[];
   note_count: number;
+  verdict?:string;
 }
 
 export interface TraceListResponse {
+  offset: number;
+  limit: number;
   dataset: string;
   total_dataset_traces: number;
   total_count: number;
@@ -55,6 +61,8 @@ export interface TraceListResponse {
 }
 
 export interface SpanItem {
+  metadata_json?: string;
+  parent_span_id?: string;
   span_id: string;
   turn_number: number;
   seq: number;
@@ -71,6 +79,7 @@ export interface TurnItem {
   role: string;
   kind: "normal" | "tool" | "error" | "evidence";
   is_evidence: boolean;
+  human_evidence?:boolean;
   evidence_label?: string;
   evidence_explanation?: string;
   has_error: boolean;
@@ -79,6 +88,12 @@ export interface TurnItem {
 
 export interface AnnotationItem {
   annotation_id: string;
+  updated_at: string;
+  related_turns?: number[];
+  related_notes?: string[];
+  quoted_excerpt: string;
+  author: string;
+  is_exemplar: boolean;
   trace_id: string;
   turn_number: number;
   note_text: string;
@@ -87,6 +102,7 @@ export interface AnnotationItem {
 }
 
 export interface TraceDetail {
+  source_format?: string;
   trace_id: string;
   task_id: string;
   model: string;
@@ -124,6 +140,7 @@ export interface ComparePayload {
 }
 
 export interface AxialCodeItem {
+  updated_at: string;
   axial_code_id: string;
   slug: string;
   name: string;
@@ -131,6 +148,7 @@ export interface AxialCodeItem {
   open_codes: string[];
   status: "active" | "candidate" | "merged" | "archived";
   proposed_by: string;
+  checks: Record<string, number>;
   trace_count: number;
   trace_ids: string[];
 }
@@ -173,3 +191,34 @@ export interface PinnedChart {
   mosaic_spec: Record<string, unknown>;
   created_at: string;
 }
+export type QueueMode = "estimate" | "misses" | "unannotated" | "outliers" | "sample" | "random" | "similar" | "counterexamples" | "audit" | "examples";
+export type StartQueue = (mode: QueueMode, source?: string, seed?: number, size?: number) => void;
+
+export interface ReviewQueue {
+  assisted?: boolean;
+  mode: QueueMode | "round";
+  filters:Record<string,string>;
+  hits: Array<{trace_id: string; position?:number; turn?: number; reason: string; verdict?: string}>;
+  scope: string;
+  revision: string;
+  seed: number;
+  population: number;
+  label: string;
+}
+
+export type CodingRound =
+  | {
+      stage: "prepare";
+      annotated: number;
+      categories: number;
+      remaining: number;
+      selected: string[];
+      options: {id:string; name:string; trace_id:string; turn:number; note:string; label:string}[];
+    }
+  | {
+      stage: "review" | "regroup";
+      run_id: string;
+      queue: ReviewQueue;
+      predictions?: Record<string,{state:string;raw_code:string;explanation:string;evidence_turn:number}>;
+      verdicts?: Record<string,string>;
+    };

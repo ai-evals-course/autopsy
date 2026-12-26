@@ -161,7 +161,7 @@ def parse_otlp_json(payload: dict[str, Any]) -> list[RawTrace]:
                 model=model or "unknown",
                 agent_name=agent_name,
                 status="error" if any_err else "ok",
-                outcome="fail" if any_err else "",
+                outcome="",
                 duration_ms=duration_ms,
                 tokens_in=tokens_in,
                 tokens_out=tokens_out,

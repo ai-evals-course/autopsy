@@ -234,3 +234,60 @@ def test_compiled_queries_plan_in_real_quail_rust_planner() -> None:
         assert "ai_map" in p4
 
 
+
+
+async def test_assisted_coding_holds_back_a_blind_sample_and_requires_a_current_preview(tmp_path):
+    from autopsy import rounds
+
+    cfg = Settings(storage_uri=str(tmp_path))
+    store = DatasetStore("review", str(tmp_path / "review"))
+    await seed_demo_dataset(store)
+    loop = ErrorAnalysisLoop(cfg, FakeQuailExecutor(cfg), EventBus())
+    with pytest.raises(ValueError, match="30 distinct"):
+        await loop.start_open_coding_run(store, assisted=[], dry_run=True)
+    traces = store.read_rows("traces")
+    for row in traces[:30]:
+        await store.add_annotation(
+            {
+                "trace_id": row["trace_id"],
+                "turn_number": 1,
+                "note_text": "Check the agent's command",
+            }
+        )
+    category = next(c for c in store.list_axial_codes() if c["status"] == "active")
+    await store.set_trace_axial_codes(
+        [
+            {
+                "trace_id": traces[0]["trace_id"],
+                "axial_code_id": category["axial_code_id"],
+                "axial_slug": category["slug"],
+                "evidence_turn": 1,
+                "source": "human",
+            }
+        ]
+    )
+    selected = rounds.state(store)["selected"]
+    assert len(selected) == 1
+    preview = await loop.start_open_coding_run(store, assisted=selected, dry_run=True)
+    assert preview["total_rows"] == 30
+    assert "AI.MAP" in preview["sql_text"] and "AI.IF" not in preview["sql_text"]
+    assert "AI.CLASSIFY" not in preview["sql_text"]
+    assert "agent''s command" in preview["sql_text"]
+    await store.update_annotation(selected[0], {"note_text": "New observation"})
+    with pytest.raises(ValueError, match="Preview"):
+        await loop.start_open_coding_run(store, assisted=selected, preview_id=preview["preview_id"])
+    preview = await loop.start_open_coding_run(store, assisted=selected, dry_run=True)
+    before = store.read_rows("codes")
+    result = await loop.start_open_coding_run(
+        store,
+        assisted=selected,
+        preview_id=preview["preview_id"],
+        await_completion=True,
+    )
+    assert result["status"] == "succeeded"
+    status = rounds.state(store)
+    assert status["stage"] == "review" and "predictions" not in status
+    assert {h["trace_id"] for h in status["queue"]["hits"]} == {t["trace_id"] for t in traces[30:]}
+    assert store.read_rows("codes") == before
+    with pytest.raises(ValueError, match="Finish"):
+        await loop.start_open_coding_run(store, assisted=selected, dry_run=True)

@@ -174,7 +174,6 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-multipart" },
-    { name = "quail-engine" },
     { name = "rich" },
     { name = "sse-starlette" },
     { name = "typer" },
@@ -186,6 +185,9 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
+]
+gpu = [
+    { name = "quail-engine" },
 ]
 modal = [
     { name = "modal" },
@@ -206,14 +208,14 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.25.0" },
     { name = "python-multipart", specifier = ">=0.0.17" },
-    { name = "quail-engine", git = "https://github.com/fsdatalab/quail.git?branch=main" },
+    { name = "quail-engine", marker = "extra == 'gpu'", git = "https://github.com/fsdatalab/quail.git?branch=main" },
     { name = "rich", specifier = ">=13.9.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
     { name = "sse-starlette", specifier = ">=2.2.0" },
     { name = "typer", specifier = ">=0.15.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
 ]
-provides-extras = ["modal", "dev"]
+provides-extras = ["gpu", "modal", "dev"]
 
 [[package]]
 name = "awkward"

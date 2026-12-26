@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { TurnItem } from "../types";
 import { MarkdownView } from "./MarkdownView";
 
@@ -30,13 +30,14 @@ function compactArgs(raw: string): string {
   }
 }
 
-export function TurnBlock({
-  turn,
+export const TurnBlock = memo(function TurnBlock({
+  turn, idPrefix="",
   highlighted,
   compareRole,
   showInlineEvidenceTag = true,
 }: {
   turn: TurnItem;
+  idPrefix?:string;
   highlighted?: boolean;
   compareRole?: "shared" | "divergence-start" | "diverged";
   showInlineEvidenceTag?: boolean;
@@ -74,27 +75,27 @@ export function TurnBlock({
     .join(" ");
 
   return (
-    <article className={cls} id={`turn-${turn.turn}`}>
+    <article className={cls} id={`${idPrefix}turn-${turn.turn}`}>
       <div className="turn-header">
         {compareRole === "divergence-start" && (
-          <span className="chip active chip-static">DIVERGENCE STARTS HERE</span>
+          <span className="chip active chip-static">Divergence starts here</span>
         )}
-        {compareRole === "shared" && <span className="chip chip-static">shared turn</span>}
+        {compareRole === "shared" && <span className="chip chip-static">Same action structure</span>}
         <span className={`role-pill ${isUser ? "role-pill-user" : "role-pill-agent"}`}>
-          {isUser ? "User" : onlyTools ? "Agent · Tool" : "Agent"}
+          {isUser ? "User" : onlyTools ? "Agent tool" : "Agent"}
         </span>
-        <span className="mono turn-num">Turn {turn.turn}</span>
+        <span className="tabular turn-num">Turn {turn.turn}</span>
         {showInlineEvidenceTag && turn.is_evidence && turn.evidence_label && (
           <span className="chip chip-plum chip-static">{turn.evidence_label}</span>
         )}
         {hasProse && (
           <button
-            className="btn-ghost mono"
+            className="btn-ghost"
             style={{
               marginLeft: "auto",
               border: 0,
               padding: "1px 4px",
-              fontSize: 10.5,
+              fontSize: 11.5,
               color: "var(--ink-soft)",
               cursor: "pointer",
             }}
@@ -110,8 +111,8 @@ export function TurnBlock({
           return (
             <details key={sp.span_id} style={{ marginBottom: 8 }}>
               <summary
-                className="mono"
-                style={{ fontSize: 11.5, color: "var(--ink-soft)", cursor: "pointer" }}
+                className="tabular"
+                style={{ fontSize: 12, color: "var(--ink-soft)", cursor: "pointer" }}
               >
                 System policy ({sp.name || "system"}, {sp.content.length.toLocaleString()} chars)
               </summary>
@@ -149,10 +150,10 @@ export function TurnBlock({
           return (
             <div className="tool-box" key={sp.span_id}>
               <div className={`tool-head ${sp.is_error ? "err" : ""}`}>
-                <span>
+                <span className="meta-inline" style={{ gap: "2px 8px" }}>
                   <strong style={{ fontWeight: 600 }}>{sp.name || "tool"}</strong>
                   {path ? (
-                    <span style={{ color: "var(--ink-muted)" }}> · {path}</span>
+                    <span style={{ color: "var(--ink-muted)" }}>{path}</span>
                   ) : isShortInline && inlineArgs ? (
                     <span style={{ color: "var(--ink-muted)" }}>({inlineArgs})</span>
                   ) : null}
@@ -179,7 +180,9 @@ export function TurnBlock({
               ) : (
                 !isShortInline &&
                 sp.args_json &&
-                sp.args_json !== "{}" && <pre className="tool-body">{sp.args_json}</pre>
+                sp.args_json !== "{}" && (sp.args_json.length > 600 ?
+                  <details><summary>Show arguments ({sp.args_json.length.toLocaleString()} characters)</summary>
+                  <pre className="tool-body">{sp.args_json}</pre></details> : <pre className="tool-body">{sp.args_json}</pre>)
               )}
             </div>
           );
@@ -189,12 +192,18 @@ export function TurnBlock({
           return (
             <div className="tool-box tool-result-box" key={sp.span_id}>
               <div className={`tool-head ${sp.is_error ? "err" : ""}`}>
-                <span>result · {sp.name || "tool"}</span>
+                <span className="meta-inline" style={{ gap: "2px 8px" }}>
+                  <span className="soft">result</span>
+                  <span>{sp.name || "tool"}</span>
+                </span>
                 <span style={{ color: sp.is_error ? "var(--crimson)" : "var(--pass)", fontWeight: 500 }}>
                   {sp.is_error ? `exit ${sp.exit_code || 1}` : "ok"}
                 </span>
               </div>
-              <pre className="tool-body">{sp.content}</pre>
+              {sp.content.length > 600 ? <details>
+                <summary>Show result ({sp.content.length.toLocaleString()} characters)</summary>
+                <pre className="tool-body">{sp.content}</pre>
+              </details> : <pre className="tool-body">{sp.content}</pre>}
             </div>
           );
         }
@@ -215,4 +224,4 @@ export function TurnBlock({
       })}
     </article>
   );
-}
+});

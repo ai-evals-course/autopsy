@@ -1,4 +1,4 @@
-"""FastMCP stdio server for the autopsy Claude Code plugin."""
+"""Shared Autopsy tools for Codex and Claude Code."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from autopsy.config import get_settings, load_saved_connection
 from autopsy.importers import import_path_into_store
 from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
 from autopsy.quail_exec import QuailExecutor, is_ai_sql
+from autopsy.review import QueueRequest, findings, make_queue, progress
 from autopsy.store import StoreRegistry
 
 mcp = _MCPServer("autopsy")
@@ -32,6 +33,61 @@ _executor = QuailExecutor(_settings)
 _loop = ErrorAnalysisLoop(_settings, _executor, _bus)
 
 
+_scope = os.environ.get("AUTOPSY_DATASET")
+_READ_TOOLS = {
+    "ea_list_traces", "ea_get_trace", "ea_discovery", "ea_findings", "ea_list_notes", "ea_list_categories", "ea_queue",
+    "ea_list_open_codes", "ea_compare_traces", "ea_run_sql", "ea_get_charts",
+    "ea_create_chart", "ea_list_pinned_charts",
+}
+
+
+def tool(fn):
+    if _scope and fn.__name__ not in _READ_TOOLS:
+        return fn
+    return mcp.tool()(fn)
+
+
+def _dataset(dataset):
+    if _scope and dataset != _scope:
+        raise ValueError("Select the active dataset")
+    return _registry.get_dataset(dataset)
+
+
+@tool
+def ea_list_notes(dataset: str, offset: int = 0, limit: int = 50) -> str:
+    """Read observations with their authors, evidence turns and quotes."""
+    notes = _dataset(dataset).list_annotations()
+    return json.dumps({"total":len(notes), "notes": notes[offset:offset+min(100,limit)]})
+
+
+@tool
+def ea_list_categories(dataset: str) -> str:
+    """Read the codebook, tagged IDs and independent review counts."""
+    return json.dumps(_dataset(dataset).list_axial_codes())
+
+
+@tool
+def ea_discovery(dataset: str) -> str:
+    """Count distinct analyst labels and first appearances in batches of ten reviewed traces."""
+    return json.dumps(progress(_dataset(dataset)))
+
+
+@tool
+def ea_findings(dataset: str, category: str, offset: int = 0, limit: int = 20) -> str:
+    """Read evidence and human decisions for one category revision."""
+    report = findings(_dataset(dataset), category)
+    report["evidence"] = report["evidence"][offset:offset+max(1,min(100,limit))]
+    return json.dumps(report)
+
+
+@tool
+def ea_queue(dataset: str, mode: str = "sample", source: str = "", size: int = 10,
+             seed: int = 42, outcome: str = "all", q: str = "") -> str:
+    """Read sample, random, unannotated or outliers. Use a note ID for similar, or a category ID for examples, counterexamples, misses, estimate or audit."""
+    return json.dumps(make_queue(_dataset(dataset), QueueRequest(
+        mode=mode, source=source, size=size, seed=seed, outcome=outcome, q=q)))
+
+
 def _remote_base() -> str | None:
     url = os.environ.get("AUTOPSY_URL", "").strip().rstrip("/")
     return url or None
@@ -42,7 +98,7 @@ def _ui_link(path: str) -> str:
     return f"{base}{path}"
 
 
-@mcp.tool()
+@tool
 def ea_list_datasets() -> str:
     """List all LanceDB datasets available in autopsy."""
     if _remote_base():
@@ -52,7 +108,7 @@ def ea_list_datasets() -> str:
     return json.dumps({"datasets": _registry.list_datasets()}, indent=2)
 
 
-@mcp.tool()
+@tool
 def ea_import_traces(path: str, dataset: str, fmt: str = "auto", scrub_secrets: bool = True) -> str:
     """Batch-import dumped trace files (Claude Code JSONL, OTLP JSON, Langfuse, Braintrust, generic JSONL) into a LanceDB dataset."""
     ds = _registry.create_dataset(dataset)
@@ -62,7 +118,7 @@ def ea_import_traces(path: str, dataset: str, fmt: str = "auto", scrub_secrets: 
     return json.dumps(res, indent=2)
 
 
-@mcp.tool()
+@tool
 def ea_list_traces(
     dataset: str,
     outcome: str | None = None,
@@ -71,25 +127,26 @@ def ea_list_traces(
     model: str | None = None,
     q: str | None = None,
     limit: int = 25,
+    offset: int = 0,
 ) -> str:
     """List traces with optional filters for outcome, axial_code, open_code_state (coded|uncoded|no_issue), model, and full-text search q."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     res = ds.query_traces(
         outcome=outcome,
         axial_code=axial_code,
         open_code_state=open_code_state,
         model=model,
         q=q,
-        limit=limit,
+        limit=min(100,max(1,limit)), offset=max(0,offset), compact=True,
     )
     res["ui_url"] = _ui_link(f"/ui/?dataset={dataset}")
     return json.dumps(res, indent=2, default=str)
 
 
-@mcp.tool()
+@tool
 def ea_get_trace(dataset: str, trace_id: str) -> str:
     """Fetch a trace with all sequential turns (1..N), tool calls, thinking, notes, open code, and axial codes."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     det = ds.get_trace_detail(trace_id)
     if not det:
         return json.dumps({"error": f"Trace not found: {trace_id}"})
@@ -97,7 +154,7 @@ def ea_get_trace(dataset: str, trace_id: str) -> str:
     return json.dumps(det, indent=2, default=str)
 
 
-@mcp.tool()
+@tool
 async def ea_add_note(
     dataset: str,
     trace_id: str,
@@ -105,29 +162,29 @@ async def ea_add_note(
     turn_number: int = 0,
     suggested_code: str = "",
 ) -> str:
-    """Attach an analyst note to a trace (or specific turn) to guide Quail background open coding."""
-    ds = _registry.get_dataset(dataset)
+    """Save an agent draft after the reviewer requests it."""
+    ds = _dataset(dataset)
     ann = await ds.add_annotation(
         {
             "trace_id": trace_id,
             "note_text": note_text,
             "turn_number": turn_number,
             "suggested_code": suggested_code,
-            "is_exemplar": True,
+            "is_exemplar": False, "author": "agent",
         }
     )
     return json.dumps(ann, indent=2)
 
 
-@mcp.tool()
+@tool
 async def ea_delete_note(dataset: str, annotation_id: str) -> str:
     """Delete an analyst note by ID."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     deleted = await ds.delete_annotation(annotation_id)
     return json.dumps({"deleted": deleted, "annotation_id": annotation_id})
 
 
-@mcp.tool()
+@tool
 async def ea_start_open_coding(
     dataset: str,
     mode: str = "uncoded_first",
@@ -135,29 +192,29 @@ async def ea_start_open_coding(
     dry_run: bool = False,
 ) -> str:
     """Run Quail open coding over traces using current analyst notes (mode: uncoded_first | refresh_all; dry_run=True shows explain cost preview)."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     run = await _loop.start_open_coding_run(
         ds, mode=mode, limit=limit, dry_run=dry_run, await_completion=True
     )
     return json.dumps(run, indent=2, default=str)
 
 
-@mcp.tool()
+@tool
 def ea_list_open_codes(dataset: str) -> str:
     """List active open codes grouped by frequency."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     return json.dumps({"dataset": dataset, "open_codes": ds.list_active_open_codes()}, indent=2)
 
 
-@mcp.tool()
+@tool
 async def ea_propose_axial_codes(dataset: str) -> str:
-    """Synthesize active open codes and notes into candidate Axial Codes."""
-    ds = _registry.get_dataset(dataset)
+    """Write one candidate per distinct machine label. Use ea_list_notes for draft groupings."""
+    ds = _dataset(dataset)
     items = await propose_axial_codes_with_agent(ds)
     return json.dumps({"dataset": dataset, "axial_codes": items}, indent=2)
 
 
-@mcp.tool()
+@tool
 async def ea_merge_axial_codes(
     dataset: str,
     source_ids: list[str],
@@ -165,32 +222,36 @@ async def ea_merge_axial_codes(
     target_definition: str | None = None,
 ) -> str:
     """Merge 2 or more Axial Codes into one and remap linked traces."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     merged = await ds.merge_axial_codes(
         source_ids, target_name=target_name, target_definition=target_definition
     )
     return json.dumps(merged, indent=2)
 
 
-@mcp.tool()
+@tool
 async def ea_apply_axial_codes(dataset: str) -> str:
     """Run Quail to apply all active Axial Codes across every trace's open code + evidence span/message window."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     res = await _loop.apply_axial_codes_with_quail(ds)
     return json.dumps(res, indent=2, default=str)
 
 
-@mcp.tool()
-async def ea_compare_traces(dataset: str, left_trace_id: str, right_trace_id: str) -> str:
-    """Compare two traces side-by-side with structural turn alignment + Quail AI.MAP semantic divergence."""
-    ds = _registry.get_dataset(dataset)
+@tool
+async def ea_compare_traces(dataset: str, left_trace_id: str, right_trace_id: str, semantic: bool = False) -> str:
+    """Compare locally. Request semantic=True only for an authorized Quail run in terminal mode."""
+    ds = _dataset(dataset)
     left = ds.get_trace_detail(left_trace_id)
     right = ds.get_trace_detail(right_trace_id)
     if not left or not right:
         return json.dumps({"error": "One or both trace IDs were not found"})
     div_turn = compute_structural_divergence(left, right)
-    res = await _loop.run_semantic_divergence(ds, left_id=left_trace_id, right_id=right_trace_id)
-    cmp = res["comparisons"][0] if res["comparisons"] else None
+    cmp = None
+    if semantic:
+        if _scope:
+            raise ValueError("Start Quail comparisons from the viewer")
+        res = await _loop.run_semantic_divergence(ds, left_id=left_trace_id, right_id=right_trace_id)
+        cmp = res["comparisons"][0] if res["comparisons"] else None
     return json.dumps(
         {
             "left_trace_id": left_trace_id,
@@ -266,14 +327,16 @@ def _estimate_ai_sql_rows(ds: Any, sql: str, fallback: int) -> int:
     return fallback
 
 
-@mcp.tool()
+@tool
 async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
     """Execute unified DataFusion SQL (0 GPU) or Quail AI-SQL (GPU, set dry_run=True for explain preview) over a dataset."""
     import time
 
     try:
-        ds = _registry.get_dataset(dataset)
+        ds = _dataset(dataset)
         if is_ai_sql(sql):
+            if _scope:
+                raise ValueError("Use the Quail controls in the viewer for GPU work")
             load_saved_connection(_settings, force=not bool(_settings.quail_endpoint))
             tbls = ds.build_quail_tables(sql)
             if dry_run:
@@ -424,14 +487,14 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
         return json.dumps({"error": str(exc)}, indent=2)
 
 
-@mcp.tool()
+@tool
 def ea_get_charts(dataset: str) -> str:
     """Return structured chart series (axial counts, model breakdown, saturation curve) and Mosaic specs."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     return json.dumps(build_charts_payload(ds), indent=2)
 
 
-@mcp.tool()
+@tool
 def ea_show_in_ui(
     dataset: str,
     tab: str | None = None,
@@ -478,7 +541,7 @@ _TRACE_ANALYSIS_COLS = {
 }
 
 
-@mcp.tool()
+@tool
 async def ea_create_chart(
     dataset: str,
     title: str,
@@ -503,7 +566,7 @@ async def ea_create_chart(
 
     When pin=False, the chart appears as a live draggable card ready to drop onto the Dashboard.
     """
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     uses_trace_analysis = (
         rows is None
         and (x == "count" or x in _TRACE_ANALYSIS_COLS)
@@ -586,6 +649,8 @@ async def ea_create_chart(
     preview = {"title": title, "description": description, "sql": sql, "mosaic_spec": spec}
     base = _remote_base() or f"http://{_settings.host}:{_settings.port}"
 
+    if pin and _scope:
+        raise ValueError("Only the reviewer can pin charts in browser mode")
     if pin:
         saved = await ds.save_pinned_chart(title=title, sql=sql, mosaic_spec=spec, description=description)
         try:
@@ -613,7 +678,7 @@ async def ea_create_chart(
     )
 
 
-@mcp.tool()
+@tool
 async def ea_pin_chart(
     dataset: str,
     title: str,
@@ -622,15 +687,15 @@ async def ea_pin_chart(
     description: str = "",
 ) -> str:
     """Pin an interactive Mosaic chart permanently to the dataset's Dashboard tab in LanceDB."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     saved = await ds.save_pinned_chart(title=title, sql=sql, mosaic_spec=mosaic_spec, description=description)
     return json.dumps(saved, indent=2)
 
 
-@mcp.tool()
+@tool
 def ea_list_pinned_charts(dataset: str) -> str:
     """List all charts currently pinned to the dataset's Dashboard."""
-    ds = _registry.get_dataset(dataset)
+    ds = _dataset(dataset)
     return json.dumps({"dataset": dataset, "pinned_charts": ds.list_pinned_charts()}, indent=2)
 
 

@@ -73,6 +73,8 @@ ANNOTATIONS_SCHEMA = pa.schema(
         pa.field("turn_number", pa.int32()),
         pa.field("char_start", pa.int32()),
         pa.field("char_end", pa.int32()),
+        pa.field("related_turns", pa.list_(pa.int32())),
+        pa.field("related_notes", pa.list_(pa.string())),
         pa.field("quoted_excerpt", pa.string()),
         pa.field("author", pa.string()),
         pa.field("note_text", pa.string()),
@@ -220,30 +222,43 @@ class CreateAnnotationRequest(BaseModel):
     turn_number: int = 0
     char_start: int = 0
     char_end: int = 0
+    related_turns: list[int] = Field(default_factory=list)
+    related_notes: list[str] = Field(default_factory=list)
     quoted_excerpt: str = ""
     author: str = "analyst"
     suggested_code: str = ""
     outcome_override: str = ""
-    is_exemplar: bool = True
-    trigger_rerun: bool = True
+    is_exemplar: bool = False
+    trigger_rerun: bool = False
 
 
 class UpdateAnnotationRequest(BaseModel):
-    note_text: str | None = None
+    related_turns: list[int] | None = None
+    related_notes: list[str] | None = None
+    note_text: str | None = Field(default=None, min_length=1)
     suggested_code: str | None = None
     is_exemplar: bool | None = None
 
 
 class StartRunRequest(BaseModel):
-    run_type: Literal["open_code_uncoded", "open_code_refresh", "axial_apply", "divergence", "sql"] = (
+    example_ids: list[str] = Field(default_factory=list, max_length=12)
+    preview_id: str = ""
+    seed: int = 42
+    run_type: Literal["assisted", "open_code_uncoded", "open_code_refresh", "axial_apply", "divergence", "sql"] = (
         "open_code_uncoded"
     )
     sql_text: str | None = None
-    limit: int | None = None
+    limit: int | None = Field(default=None, ge=1)
     dry_run: bool = False
 
 
 class CreateAxialCodeRequest(BaseModel):
+    extend_id: str = ""
+    extend_revision: str = ""
+    split_from: str = ""
+    move_traces: list[str] = Field(default_factory=list)
+    annotation_ids: list[str] = Field(default_factory=list)
+    note_versions: dict[str, str] | None = None
     name: str = Field(min_length=1)
     definition: str = ""
     open_codes: list[str] = Field(default_factory=list)
@@ -270,6 +285,7 @@ class SqlRequest(BaseModel):
 
 
 class AgentChatRequest(BaseModel):
+    provider: Literal["claude", "codex"] = "claude"
     message: str = Field(min_length=1)
     session_id: str | None = None
     panel_path: str | None = None

@@ -46,6 +46,7 @@ def serve(
         f"({cfg.quail_model})"
     )
 
+    cfg.host, cfg.port = host, port
     fastapi_app = create_app(cfg)
     uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
 
@@ -73,7 +74,7 @@ def demo(
     dataset: str = typer.Option("tau2bench", help="Demo dataset slug"),
     source: str = typer.Option(
         "tau2bench",
-        help="Demo source: 'tau2bench' (τ²-bench Airline/Retail/Telecom), 'taubench' (τ-bench v1), 'dtap', 'resolvebench', or 'wildclawbench'",
+        help="Demo source: 'tau2bench' (τ²-bench Airline/Retail/Telecom), 'tau2voice' (Hugging Face full-duplex voice trajectories), 'taubench' (τ-bench v1), 'dtap', 'resolvebench', or 'wildclawbench'",
     ),
     runs: str = typer.Option(
         "gpt-5,claude-4.5-sonnet-thinking-off,gemini-2.5-pro-thinking-on",
@@ -106,6 +107,36 @@ def demo(
     if offline_synthetic:
         res = asyncio.run(seed_demo_dataset(ds))
         console.print(f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
+    elif src in ("tau2voice", "tau2-voice", "voice"):
+        from autopsy.tau2voice import (
+            DEFAULT_DOMAINS,
+            DEFAULT_REPO,
+            DEFAULT_TASKS_PER_DOMAIN,
+            import_tau2voice,
+        )
+
+        per_domain = tasks if tasks > 0 else DEFAULT_TASKS_PER_DOMAIN
+        console.print(
+            f"Downloading real full-duplex voice trajectories from [bold]{DEFAULT_REPO}[/bold] "
+            f"({', '.join(DEFAULT_DOMAINS)}, up to {per_domain} per domain)…"
+        )
+        res = asyncio.run(
+            import_tau2voice(
+                ds,
+                repo_id=DEFAULT_REPO,
+                domains=DEFAULT_DOMAINS,
+                max_tasks_per_domain=per_domain,
+            )
+        )
+        audio_note = (
+            f"{res['audio_tracks_imported']} calls with stereo-split audio"
+            if res["ffmpeg_available"]
+            else "events only (install ffmpeg to import audio waveforms)"
+        )
+        console.print(
+            f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} voice traces, "
+            f"{res['imported_spans']} events ({audio_note}; skipped {res['skipped_duplicates']} duplicates)."
+        )
     elif src in ("tau2bench", "tau2-bench", "tau2", "taubench", "tau-bench", "tau"):
         from autopsy.taubench import DEFAULT_MODELS, MODEL_DISPLAY_NAMES, import_taubench
 

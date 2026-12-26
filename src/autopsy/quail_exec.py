@@ -81,8 +81,8 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
     src = row_lookup.get(trace_id) or {}
     start_turn = int(row.get("start_turn") or 0)
     end_turn = int(row.get("end_turn") or 0)
-    default_turn = start_turn if start_turn > 0 else (max(1, int(src.get("turn_count") or 1) - 1) if src else 0)
-
+    default_turn = 0
+    location = f"Window T{start_turn}–T{end_turn}. " if start_turn else ""
     known_code = (row.get("known_code") or "").strip()
     open_code_text = (row.get("open_code") or "").strip()
     evidence_quote = (row.get("evidence_quote") or "").strip()
@@ -90,7 +90,7 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
     def _clamp_window_turn(t_val: int) -> int:
         if start_turn > 0 and end_turn >= start_turn:
             if t_val < start_turn or t_val > end_turn:
-                return start_turn
+                return 0
         return t_val
 
     if known_code.lower() == "no_issue":
@@ -112,13 +112,13 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
             "trace_id": trace_id,
             "state": "coded",
             "raw_code": slug,
-            "explanation": f"Matched existing open code `{slug}` via Quail AI.CLASSIFY.",
+            "explanation": f"{location}Matched existing open code `{slug}` via Quail AI.CLASSIFY.",
             "evidence_turn": turn,
             "evidence_quote": evidence_quote,
         }
 
     slug, turn, explanation = parse_ai_open_code_text(open_code_text, default_turn=default_turn)
-    if not slug or slug == "no_issue":
+    if slug == "no_issue":
         return {
             "trace_id": trace_id,
             "state": "no_issue",
@@ -130,8 +130,8 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
     return {
         "trace_id": trace_id,
         "state": "coded",
-        "raw_code": slug,
-        "explanation": explanation or open_code_text,
+        "raw_code": slug or "needs_review",
+        "explanation": location + (explanation or open_code_text or "Missing prediction. Check the source."),
         "evidence_turn": _clamp_window_turn(turn),
         "evidence_quote": evidence_quote,
     }
@@ -168,7 +168,7 @@ def normalize_axial_apply_row(
                 if k.lower() == col.lower():
                     val = v
                     break
-        if bool(val):
+        if val is True or str(val).strip().lower() in ("true", "1"):
             matches.append(
                 {
                     "axial_code_id": ac["axial_code_id"],
@@ -188,10 +188,10 @@ def normalize_divergence_row(row: dict[str, Any], pair_lookup: dict[tuple[str, s
     left_id = str(row.get("left_trace_id") or "")
     right_id = str(row.get("right_trace_id") or "")
     pair = pair_lookup.get((left_id, right_id)) or {}
-    structural_turn = int(pair.get("structural_div_turn") or 1)
+    structural_turn = int(pair.get("structural_div_turn", 1))
     summary = str(row.get("divergence_summary") or "").strip()
     m = re.search(r"\bturn\s+(\d+)\b", summary, re.IGNORECASE)
-    semantic_turn = int(m.group(1)) if m else structural_turn
+    semantic_turn = int(m.group(1)) if m else 0
     return {
         "left_trace_id": left_id,
         "right_trace_id": right_id,
@@ -388,53 +388,16 @@ class QuailExecutor:
         est_wall_s = round(max(0.15, est_tokens / 125_000.0), 2)
         est_usd = round((est_wall_s / 3600.0) * 3.10, 5)
 
-        if self.backend_mode == "quail-flight":
-            client = QuailFlightClient(self.settings.quail_endpoint or "", token=self._token())
-            try:
-                for name, tbl in tables.items():
-                    id_col = _table_id_col(tbl)
-                    client.upload_table(name, tbl, id_col=id_col)
-                plan_text = client.explain(sql)
-                return ExplainSummary(
-                    plan_text=plan_text,
-                    estimated_rows=target_rows,
-                    estimated_tokens=est_tokens,
-                    estimated_wall_s=est_wall_s,
-                    estimated_usd=est_usd,
-                    model=self.settings.quail_model,
-                    device=self.settings.quail_device,
-                    backend="quail-flight",
-                )
-            finally:
-                client.close()
-
-        if self.backend_mode == "quail-modal-http":
-            ep = (self.settings.quail_endpoint or "").rstrip("/")
-            payload = {
-                "sql": sql,
-                "model": self.settings.quail_model,
-                "device": self.settings.quail_device,
-                "tables": {
-                    name: {
-                        "id_col": _table_id_col(tbl),
-                        "ipc_b64": _table_to_ipc_b64(tbl),
-                    }
-                    for name, tbl in tables.items()
-                },
-            }
-            resp = httpx.post(f"{ep}/v1/explain", json=payload, headers=self._http_headers(), timeout=60)
-            if resp.status_code >= 400:
-                raise RuntimeError(f"Quail explain HTTP {resp.status_code}: {resp.text[:500]}")
-            data = resp.json()
+        if self.backend_mode in ("quail-flight", "quail-modal-http"):
             return ExplainSummary(
-                plan_text=data.get("plan_text", ""),
+                plan_text="Local estimate only. No data uploaded.",
                 estimated_rows=target_rows,
-                estimated_tokens=int(data.get("estimated_tokens", est_tokens)),
-                estimated_wall_s=float(data.get("estimated_wall_s", est_wall_s)),
-                estimated_usd=float(data.get("estimated_usd", est_usd)),
+                estimated_tokens=est_tokens,
+                estimated_wall_s=est_wall_s,
+                estimated_usd=est_usd,
                 model=self.settings.quail_model,
                 device=self.settings.quail_device,
-                backend="quail-modal-http",
+                backend=self.backend_mode,
             )
 
         # Real Quail Rust planner works on CPU without touching a GPU
@@ -495,7 +458,11 @@ class QuailExecutor:
         cleaned = [_strip_table_prefixes(r) for r in raw_rows]
         if task_kind == "open_code":
             lookup = {r["trace_id"]: r for r in ctx.get("rows", []) if "trace_id" in r}
-            return [normalize_open_code_row(r, lookup) for r in cleaned]
+            predictions = [normalize_open_code_row(r, lookup) for r in cleaned]
+            if ctx.get("assisted"):
+                for prediction, row in zip(predictions, cleaned):
+                    prediction["window_id"] = row.get("window_id")
+            return predictions
         if task_kind == "axial_apply":
             lookup = {r["trace_id"]: r for r in ctx.get("rows", []) if "trace_id" in r}
             axial_codes = ctx.get("axial_codes", [])
@@ -540,9 +507,8 @@ class QuailExecutor:
                     if query_id in self._cancel_flags:
                         await asyncio.to_thread(client.cancel, remote_id)
                         return
-                    try:
-                        batch = await asyncio.to_thread(reader.read_next_batch)
-                    except StopIteration:
+                    batch = await asyncio.to_thread(next, reader, None)
+                    if batch is None:
                         break
                     raw_rows = batch.to_pylist()
                     if not raw_rows:
@@ -639,9 +605,8 @@ class QuailExecutor:
             while True:
                 if query_id in self._cancel_flags:
                     return
-                try:
-                    batch = await asyncio.to_thread(reader.read_next_batch)
-                except StopIteration:
+                batch = await asyncio.to_thread(next, reader, None)
+                if batch is None:
                     break
                 raw_rows = batch.to_pylist()
                 if not raw_rows:

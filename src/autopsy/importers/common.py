@@ -73,6 +73,7 @@ class RawTrace:
     metadata: dict[str, Any] = field(default_factory=dict)
     started_at: str = ""
     spans: list[RawSpan] = field(default_factory=list)
+    audio_files: dict[str, str] = field(default_factory=dict)
 
 
 def _cap(text: str, max_chars: int, keep_tail: bool = False) -> str:

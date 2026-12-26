@@ -1,8 +1,7 @@
 {
   "mcpServers": {
     "autopsy": {
-      "command": "uvx",
-      "args": ["--from", "autopsy", "autopsy-mcp"]
+      "command": "${CLAUDE_PLUGIN_ROOT}/.venv/bin/autopsy-mcp"
     }
   }
 }

@@ -11,6 +11,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from autopsy import rounds
 from autopsy.config import Settings
 from autopsy.quail_exec import ExplainSummary, QuailExecutor
 from autopsy.store import DatasetStore, utc_now
@@ -28,7 +29,7 @@ def compute_structural_divergence(left_detail: dict[str, Any], right_detail: dic
         parts = [turn.get("role", "")]
         for sp in turn.get("spans", []):
             if sp.get("kind") == "tool_call":
-                parts.append(f"tool:{sp.get('name', '')}:{sp.get('content', '')[:80]}")
+                parts.append(f"tool:{sp.get('name', '')}:{sp.get('args_json') or sp.get('content', '')}")
             elif sp.get("kind") == "tool_result":
                 parts.append(f"res:{sp.get('exit_code', 0)}")
         return "|".join(parts)
@@ -36,7 +37,29 @@ def compute_structural_divergence(left_detail: dict[str, Any], right_detail: dic
     for idx in range(limit):
         if _sig(l_turns[idx]) != _sig(r_turns[idx]):
             return int(l_turns[idx].get("turn") or (idx + 1))
-    return limit + 1
+    return 0 if len(l_turns) == len(r_turns) else limit + 1
+
+
+def comparison_text(pair: dict[str, Any]) -> str:
+    sides = []
+    for side in ("left", "right"):
+        detail = pair[side]
+        turns = []
+        for turn in detail["turns"]:
+            text = " ".join(
+                f"{sp['name']} {sp['content'] or sp.get('args_json') or ''}".strip()[:500]
+                for sp in turn["spans"] if sp["kind"] not in ("system", "thinking")
+            )
+            if text.strip():
+                turns.append((turn["turn"], f"Turn {turn['turn']}: {text[:750]}"))
+        if not turns:
+            raise ValueError("Comparison requires observable turns on both sides")
+        pivot = pair["structural_div_turn"]
+        center = min(range(len(turns)), key=lambda i: abs(turns[i][0] - pivot))
+        indices = sorted({0, len(turns)-1, *range(max(0,center-2), min(len(turns),center+4))})
+        transcript = "\n".join(turns[i][1] for i in indices)
+        sides.append(f"[{side.upper()}] {detail['trace_id']} · {detail.get('outcome') or 'unknown'}\n{transcript}")
+    return "\n\n".join(sides)
 
 
 class EventBus:
@@ -102,7 +125,7 @@ class PromptCompiler:
             for i, n in enumerate(exemplars, 1):
                 excerpt = (n.get("quoted_excerpt") or n.get("note_text") or "").replace("\n", " ").strip()[:110]
                 code_hint = n.get("suggested_code") or "failure_mode"
-                turn_hint = int(n.get("turn") or 0)
+                turn_hint = int(n.get("turn_number") or 0)
                 lines.append(f"{i}. [{excerpt}] -> {code_hint} | turn {turn_hint}")
 
         instruction = "\n".join(lines)
@@ -151,9 +174,10 @@ class PromptCompiler:
         preds = []
         for a in active:
             slug = a["slug"]
+            name = a["name"].replace("'", "''")
             desc = (a.get("definition") or a["name"]).replace("'", "''")
             preds.append(
-                f"       AI.IF(PROMPT('Does this trace window exhibit \"{a['name']}\" ({desc})? {{0}}', t.span_window)) AS ax_{slug}"
+                f"       AI.IF(PROMPT('Does this trace window exhibit \"{name}\" ({desc})? {{0}}', t.span_window)) AS ax_{slug}"
             )
         pred_sql = ",\n".join(preds)
         return f"SELECT t.trace_id,\n{pred_sql}\nFROM coding_windows t;"
@@ -164,7 +188,7 @@ class PromptCompiler:
             "SELECT p.task_id, p.left_trace_id, p.right_trace_id,\n"
             "       AI.MAP(\n"
             "         p.pair_text,\n"
-            "         'In one sentence, name the first turn and concrete decision where [FAIL] diverged from [PASS].',\n"
+            "         'Compare [LEFT] and [RIGHT] in one sentence. Cite turns for any meaningful decision difference or state insufficient evidence. Do not infer causation.',\n"
             "         48\n"
             "       ) AS divergence_summary\n"
             "FROM trace_pairs p;"
@@ -254,6 +278,7 @@ class ErrorAnalysisLoop:
             self.executor.cancel(query_id)
         if not task.done():
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         self._running_tasks.pop(store.slug, None)
         self._active_state.pop(store.slug, None)
         return query_id
@@ -262,43 +287,82 @@ class ErrorAnalysisLoop:
         self,
         store: DatasetStore,
         *,
+        assisted: list[str] | None = None,
+        preview_id: str = "",
+        seed: int = 42,
         mode: str = "uncoded_first",  # 'uncoded_first' | 'refresh_all'
         limit: int | None = None,
         dry_run: bool = False,
         await_completion: bool = False,
     ) -> dict[str, Any]:
-        # Cancel any stale in-flight open-coding pass on this dataset first
-        await self.cancel_active_run(store)
+        if mode not in ("uncoded_first", "refresh_all") or (limit is not None and limit < 1):
+            raise ValueError("Invalid run mode or limit")
 
-        notes = store.list_annotations()
-        known = [c["raw_code"] for c in store.list_active_open_codes()[:6]]
-        compiled = self.compiler.compile_open_coding(
-            notes, known, max_tokens=self.settings.quail_max_tokens
-        )
-        pv = await store.add_prompt_version({"kind": "open_code", **compiled})
-
-        all_traces = store.read_rows("traces")
-        active_codes = {r["trace_id"] for r in store.read_rows("codes") if r.get("is_active", True)}
-
-        if mode == "uncoded_first":
-            uncoded = [t for t in all_traces if t["trace_id"] not in active_codes]
-            # Prioritize failures first
-            uncoded.sort(key=lambda t: (t.get("outcome") != "fail", t.get("ingested_at", "")))
-            target_rows = uncoded
-            # If everything is already coded, sweep the older-pass rows instead
-            if not target_rows:
-                target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
+        review = None
+        if rounds.pending(store):
+            raise ValueError("Finish the current review and revisit the taxonomy before running open coding again.")
+        if assisted is not None:
+            if limit is not None:
+                raise ValueError("Assisted coding covers all remaining traces.")
+            compiled = rounds.compile_prompt(store, assisted, self.settings.quail_max_tokens)
+            notes = rounds.human_notes(store)
+            target_rows = rounds.remaining(store)
+            review = rounds.sample(target_rows, seed)
         else:
-            target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
+            notes = store.list_annotations()
+            known = [c["raw_code"] for c in store.list_active_open_codes()[:6]]
+            compiled = self.compiler.compile_open_coding(
+                notes, known, max_tokens=self.settings.quail_max_tokens
+            )
 
-        if limit is not None:
-            target_rows = target_rows[:limit]
-        elif len(all_traces) > self.settings.large_dataset_threshold and mode == "uncoded_first":
-            target_rows = target_rows[: self.settings.auto_pilot_limit]
+            all_traces = store.read_rows("traces")
+            active_codes = {r["trace_id"] for r in store.read_rows("codes") if r.get("is_active", True)}
+
+            if mode == "uncoded_first":
+                uncoded = [t for t in all_traces if t["trace_id"] not in active_codes]
+                # Prioritize failures first
+                uncoded.sort(key=lambda t: (t.get("outcome") != "fail", t.get("ingested_at", "")))
+                target_rows = uncoded
+            else:
+                target_rows = sorted(all_traces, key=lambda t: t.get("outcome") != "fail")
+
+            if limit is not None:
+                target_rows = target_rows[:limit]
+            elif len(all_traces) > self.settings.large_dataset_threshold and mode == "uncoded_first":
+                target_rows = target_rows[: self.settings.auto_pilot_limit]
 
         window_tbl = store.build_trace_windows(target_rows, window_size=4, stride=4)
         explain: ExplainSummary = self.executor.explain(compiled["compiled_sql"], {"trace_windows": window_tbl})
 
+        extra = {}
+        if review:
+            identity = json.dumps([compiled["prompt_hash"], compiled["exemplar_ids"], seed,
+                self.executor.backend_mode, self.settings.quail_endpoint, self.settings.quail_model,
+                store.table("traces").version, store.table("spans").version,
+                [row["trace_id"] for row in target_rows]])
+            fingerprint = hashlib.blake2b(identity.encode(), digest_size=16).hexdigest()
+            if not dry_run and fingerprint != preview_id:
+                raise ValueError("The examples, taxonomy or target changed. Preview the run again.")
+            extra = {"preview_id": fingerprint, "instruction": compiled["instruction_text"],
+                     "backend": self.executor.backend_mode, "model": self.settings.quail_model}
+        if dry_run or not target_rows:
+            tokens = explain.estimated_tokens
+            if review:
+                tokens += window_tbl.num_rows * (len(compiled["instruction_text"]) // 4)
+            return {
+                **extra,
+                "status": "preview" if dry_run else "empty",
+                "total_rows": len(target_rows),
+                "windows": window_tbl.num_rows,
+                "estimated_tokens": tokens if target_rows else 0,
+                "estimated_usd": (round(tokens / 125000 / 3600 * 3.10, 5) if review else explain.estimated_usd) if target_rows else 0,
+                "sql_text": compiled["compiled_sql"],
+                "explain_plan": explain.plan_text,
+            }
+        self.executor.require_available()
+        if store.slug in self._running_tasks or store.slug in self._active_state:
+            raise RuntimeError("A coding run is already active. Stop it before starting another.")
+        pv = await store.add_prompt_version({"kind": "open_code", **compiled})
         run_id = f"run_{uuid.uuid4().hex[:10]}"
         query_id = f"{store.slug}:{run_id}"
         now = utc_now()
@@ -306,10 +370,10 @@ class ErrorAnalysisLoop:
             "run_id": run_id,
             "prompt_version_id": pv["prompt_version_id"],
             "quail_query_id": query_id,
-            "run_type": "open_code_uncoded" if mode == "uncoded_first" else "open_code_refresh",
+            "run_type": "assisted" if review else "open_code_uncoded" if mode == "uncoded_first" else "open_code_refresh",
             "model": self.settings.quail_model,
             "device": self.settings.quail_device,
-            "status": "succeeded" if dry_run else "running",
+            "status": "running",
             "total_rows": len(target_rows),
             "completed_rows": 0,
             "sql_text": compiled["compiled_sql"],
@@ -320,12 +384,9 @@ class ErrorAnalysisLoop:
             "error_message": "",
             "created_at": now,
             "started_at": now,
-            "finished_at": now if dry_run else "",
+            "finished_at": "",
         }
         await store.upsert_run(run_row)
-        if dry_run:
-            return run_row
-        self.executor.require_available()
 
         async def _execute() -> None:
             completed = 0
@@ -352,6 +413,8 @@ class ErrorAnalysisLoop:
                 },
             )
             coded_traces: dict[str, dict[str, Any]] = {}
+            seen = set()
+            windows = set()
             started = time.monotonic()
 
             def _remember(metrics: dict[str, Any]) -> None:
@@ -378,7 +441,7 @@ class ErrorAnalysisLoop:
                     tables={"trace_windows": window_tbl},
                     batch_rows=32,
                     task_kind="open_code",
-                    context={"rows": target_rows, "notes": notes},
+                    context={"rows": target_rows, "notes": notes, "assisted": bool(review)},
                 ):
                     last_metrics = {**metrics, "wall_s": round(time.monotonic() - started, 3)}
                     if not batch_rows:
@@ -387,6 +450,9 @@ class ErrorAnalysisLoop:
                     fresh_for_batch: list[dict[str, Any]] = []
                     for r in batch_rows:
                         tid = r.get("trace_id") or ""
+                        if review:
+                            seen.add(tid)
+                            windows.add(r["window_id"])
                         if not tid or r.get("state") == "no_issue":
                             continue
                         prev = coded_traces.get(tid)
@@ -407,6 +473,10 @@ class ErrorAnalysisLoop:
                                     "evidence_quote": r.get("evidence_quote", ""),
                                 }
                             )
+                    if review:
+                        completed = len(seen)
+                        _remember(last_metrics)
+                        continue
                     if not fresh_for_batch:
                         _remember(last_metrics)
                         continue
@@ -440,7 +510,21 @@ class ErrorAnalysisLoop:
                     for t in target_rows
                     if t["trace_id"] not in coded_traces
                 ]
-                if unflagged:
+                if review:
+                    if windows != set(window_tbl["window_id"].to_pylist()) or seen != {r["trace_id"] for r in target_rows}:
+                        raise ValueError("Quail returned an incomplete set of windows. No drafts saved.")
+                    drafts = [
+                        {**r, "run_id": run_id, "prompt_version_id": pv["prompt_version_id"]}
+                        for r in coded_traces.values()
+                    ] + unflagged
+                    held = set(review["sample"])
+                    review["predictions"] = {r["trace_id"]: r for r in drafts if r["trace_id"] in held}
+                    protected = rounds.protected_ids(store)
+                    if held & protected:
+                        raise ValueError("The review sample changed during coding. Preview and run again.")
+                    excluded = held | protected
+                    await store.append_code_batch([r for r in drafts if r["trace_id"] not in excluded])
+                elif unflagged:
                     await store.append_code_batch(unflagged)
                 completed = len(target_rows)
                 await store.upsert_run(
@@ -448,7 +532,7 @@ class ErrorAnalysisLoop:
                         **run_row,
                         "status": "succeeded",
                         "completed_rows": completed,
-                        "metrics_json": json.dumps(last_metrics),
+                        "metrics_json": json.dumps({**last_metrics, "review": review} if review else last_metrics),
                         "finished_at": utc_now(),
                     }
                 )
@@ -507,16 +591,22 @@ class ErrorAnalysisLoop:
 
         task = asyncio.create_task(_execute())
         self._running_tasks[store.slug] = (query_id, task)
+        await asyncio.sleep(0)
         if await_completion:
             await task
             return store.get_run(run_id) or run_row
         return run_row
 
-    async def apply_axial_codes_with_quail(self, store: DatasetStore) -> dict[str, Any]:
+    async def apply_axial_codes_with_quail(self, store: DatasetStore, dry_run: bool = False) -> dict[str, Any]:
         """Run Quail over all traces' open codes + evidence span/message windows."""
-        self.executor.require_available()
+        if not dry_run:
+            self.executor.require_available()
+        if store.slug in self._running_tasks or store.slug in self._active_state:
+            raise ValueError("A coding run is already active.")
         axial_codes = store.list_axial_codes()
         active = [a for a in axial_codes if a["status"] == "active"]
+        if not active:
+            raise ValueError("Accept a category before applying tags.")
         sql = self.compiler.compile_axial_apply(active)
 
         traces = store.read_rows("traces")
@@ -527,10 +617,13 @@ class ErrorAnalysisLoop:
             open_code = c.get("raw_code") or ""
             ev_quote = c.get("evidence_quote") or ""
             ev_turn = c.get("evidence_turn") or 0
+            behavior = t.get("behavior_text") or ""
+            anchor = behavior.find(f"[TURN {ev_turn} ") if ev_turn else -1
+            start = max(0, anchor - 1200)
             window_text = (
                 f"[OPEN CODE] {open_code or 'none'}\n"
                 f"[EVIDENCE TURN {ev_turn}] {ev_quote}\n"
-                f"[TRACE WINDOW]\n{(t.get('behavior_text') or '')[:3500]}"
+                f"[TRACE WINDOW]\n{behavior[start:start + 3500]}"
             )
             windows.append(
                 {
@@ -547,6 +640,9 @@ class ErrorAnalysisLoop:
         now = utc_now()
         window_tbl = pa.Table.from_pylist(windows) if windows else pa.table({"trace_id": [], "span_window": []})
         explain = self.executor.explain(sql, {"coding_windows": window_tbl})
+        if dry_run:
+            return {"status":"preview","total_rows":len(windows),"estimated_tokens":explain.estimated_tokens,
+                    "estimated_usd":explain.estimated_usd,"labels":len(active)}
 
         new_links: list[dict[str, Any]] = []
         last_metrics: dict[str, Any] = {}
@@ -612,9 +708,22 @@ class ErrorAnalysisLoop:
                 {"run_id": run_id, "run_type": "axial_apply", "completed_rows": completed, "total_rows": len(windows)},
             )
             raise
+        except Exception as exc:
+            self.bus.publish(store.slug, "run_failed", {"run_id":run_id,"run_type":"axial_apply","error":str(exc)})
+            raise
         finally:
-            self._active_state.pop(store.slug, None)
+            current = self._active_state.get(store.slug)
+            if current and current["run_id"] == run_id:
+                self._active_state.pop(store.slug, None)
 
+        if not current or current["run_id"] != run_id or completed != len(windows):
+            self.bus.publish(store.slug,"run_cancelled",{"run_id":run_id,"run_type":"axial_apply","completed_rows":completed,"total_rows":len(windows)})
+            raise ValueError("Incomplete Quail run. Prior tags were retained.")
+        if [(a["axial_code_id"], a["updated_at"]) for a in active] != [
+            (a["axial_code_id"], a["updated_at"]) for a in store.list_axial_codes() if a["status"]=="active"
+        ]:
+            self.bus.publish(store.slug,"run_failed",{"run_id":run_id,"run_type":"axial_apply","error":"Categories changed"})
+            raise ValueError("Categories changed during the run. Prior tags were retained.")
         written = await store.set_trace_axial_codes(new_links, replace_all=True)
         run_row = {
             "run_id": run_id,
@@ -655,9 +764,13 @@ class ErrorAnalysisLoop:
         *,
         left_id: str | None = None,
         right_id: str | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Run Quail AI.MAP semantic divergence on one pair or all fail/pass task_id pairs."""
-        self.executor.require_available()
+        if not dry_run:
+            self.executor.require_available()
+        if bool(left_id) != bool(right_id):
+            raise ValueError("Select both traces")
         sql = self.compiler.compile_semantic_divergence()
         pairs: list[dict[str, Any]] = []
 
@@ -699,22 +812,23 @@ class ErrorAnalysisLoop:
         results: list[dict[str, Any]] = []
         last_metrics: dict[str, Any] = {}
 
+        if not pairs:
+            raise ValueError("No matching pair of traces")
         if pairs:
             pair_table_rows = [
                 {
                     "task_id": p["left"].get("task_id") or "",
                     "left_trace_id": p["left"]["trace_id"],
                     "right_trace_id": p["right"]["trace_id"],
-                    "pair_text": (
-                        f"[FAIL {p['left']['trace_id']} ({p['left'].get('model', '')})]\n"
-                        f"{(p['left'].get('behavior_text') or '')[:4000]}\n\n"
-                        f"[PASS {p['right']['trace_id']} ({p['right'].get('model', '')})]\n"
-                        f"{(p['right'].get('behavior_text') or '')[:4000]}"
-                    ),
+                    "pair_text": comparison_text(p),
                 }
                 for p in pairs
             ]
             pair_tbl = pa.Table.from_pylist(pair_table_rows)
+            if dry_run:
+                explain=self.executor.explain(sql,{"trace_pairs":pair_tbl})
+                return {"status":"preview","total_rows":len(pairs),"estimated_tokens":explain.estimated_tokens,
+                        "estimated_usd":explain.estimated_usd}
             async for batch_rows, metrics in self.executor.execute_stream(
                 query_id=query_id,
                 sql=sql,

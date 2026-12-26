@@ -36,7 +36,7 @@ export function UploadModal({
       setResult(
         `Imported ${res.imported_traces} traces (${res.imported_spans} spans)` +
           (res.skipped_duplicates ? `, skipped ${res.skipped_duplicates} duplicates` : "") +
-          (res.formats?.length ? ` · formats: ${res.formats.join(", ")}` : ""),
+          (res.formats?.length ? ` (formats: ${res.formats.join(", ")})` : ""),
       );
       onImported(slug);
     } catch (err) {
@@ -83,8 +83,8 @@ export function UploadModal({
         <p className="muted" style={{ margin: "0 0 14px", fontSize: 13 }}>
           Auto-detects <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>Cursor</strong>,{" "}
           <strong>Antigravity</strong>, <strong>OpenClaw / WildClawBench</strong>, <strong>OTLP JSON</strong>,{" "}
-          <strong>Langfuse</strong>, <strong>Braintrust</strong>, and generic JSONL. Accepts multiple files,
-          whole folders, or <code>.zip</code> archives.
+          <strong>Langfuse</strong>, <strong>Braintrust</strong>, generic JSONL, and <strong>voice sessions</strong>{" "}
+          (zip JSON with caller and model recordings). Accepts files, folders, or <code>.zip</code> archives.
         </p>
 
         <div
@@ -131,8 +131,8 @@ export function UploadModal({
         </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-          <label className="mono muted" style={{ fontSize: 12 }}>
-            Dataset:
+          <label className="muted" style={{ fontSize: 12.5 }}>
+            Dataset
           </label>
           <input
             type="text"

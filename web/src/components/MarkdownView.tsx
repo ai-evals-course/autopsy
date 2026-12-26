@@ -7,6 +7,7 @@ export function MarkdownView({ text, className = "" }: { text: string; className
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          img: ({alt})=><span>[Image: {alt || "external media hidden"}]</span>,
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noreferrer">
               {children}

@@ -176,7 +176,7 @@ export function QuailServerModal({
                 borderColor: isConnected ? "#bbf7d0" : "#fde68a",
               }}
             >
-              {isConnected ? `${status.backend} · ${status.model}` : "not connected"}
+              {isConnected ? `${status.backend} (${status.model})` : "not connected"}
             </span>
           )}
           <div style={{ flex: 1 }} />
@@ -186,11 +186,12 @@ export function QuailServerModal({
         </div>
 
         {/* Option 1: One-click Modal H100 */}
-        <div className="filter-box" style={{ marginBottom: 14, background: "var(--subtle)" }}>
+        <div style={{ marginBottom: 14, padding: "12px 14px", borderRadius: 6, background: "var(--subtle)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
             <strong style={{ fontSize: 13.5 }}>Modal H100 GPU</strong>
-            <span className="soft mono" style={{ fontSize: 11 }}>
-              modal_worker/app.py · {model}
+            <span className="soft mono meta-inline" style={{ fontSize: 11 }}>
+              <span>modal_worker/app.py</span>
+              <span>{model}</span>
             </span>
           </div>
           <p className="muted" style={{ margin: "0 0 10px", fontSize: 12.5 }}>
