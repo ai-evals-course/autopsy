@@ -178,7 +178,7 @@ def test_tau2voice_sim_conversion_and_balanced_selection() -> None:
     assert trace.source_format == "voice"
     assert trace.outcome == "fail"
     assert trace.reward == 0.0
-    assert trace.task_id == "airline:[task_7]"
+    assert trace.task_id == "airline:7"
     assert "Refuse disallowed cancellation" in trace.summary
     assert [s.metadata["lane"] for s in trace.spans] == [
         "model",

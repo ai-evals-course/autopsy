@@ -166,7 +166,7 @@ def tau2voice_sim_to_raw_trace(
     trace = RawTrace(
         external_id=f"tau2voice:{repo_id}:{domain}:{sim_id}",
         source_format="voice",
-        task_id=f"{domain}:[task_{raw_task_id}]",
+        task_id=f"{domain}:{raw_task_id}",
         model=model_name,
         agent_name=model_name,
         outcome=outcome,
