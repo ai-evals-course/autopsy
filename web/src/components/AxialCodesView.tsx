@@ -7,6 +7,11 @@ import { AssistedCoding } from "./AssistedCoding";
 import { GroupNotes } from "./GroupNotes";
 import { SimpleChart } from "./SimpleChart";
 
+function closeParentMenu(el: HTMLElement | null) {
+  const details = el?.closest("details");
+  if (details) details.open = false;
+}
+
 function CategoryEditor({
   categories,
   dataset,
@@ -44,8 +49,8 @@ function CategoryEditor({
       void api
         .listAnnotations(dataset)
         .then((r) => {
-          const scope = sample && sample.mode !== "round" && new Set(sample.hits.map(h => h.trace_id));
-          setNotes(r.annotations.filter(n => !scope || scope.has(n.trace_id)).reverse());
+          const scope = sample && sample.mode !== "round" && new Set(sample.hits.map((h) => h.trace_id));
+          setNotes(r.annotations.filter((n) => !scope || scope.has(n.trace_id)).reverse());
         })
         .catch((e) => setError(String(e)));
   }, [dataset, item, sample]);
@@ -125,22 +130,24 @@ function CategoryEditor({
       {split && (
         <>
           <strong>Split {split.name}</strong>
-          Select examples to move into the new category. Review prior checks again after splitting.
+          <span className="muted">Select examples to move into the new category.</span>
           <div style={{ maxHeight: 185, overflow: "auto" }}>
             {split.trace_ids.map((id) => (
-              <label key={id}>
+              <label key={id} className="meta-inline">
                 <input
                   type="checkbox"
                   checked={move.includes(id)}
                   onChange={(e) => setMove(e.target.checked ? [...move, id] : move.filter((t) => t !== id))}
                 />
-                <a target="_blank" rel="noreferrer" href={`?dataset=${dataset}&trace=${id}`}>
+                <a className="mono" target="_blank" rel="noreferrer" href={`?dataset=${dataset}&trace=${id}`}>
                   {id} ↗
-                </a>{" "}
-                {notes
-                  .filter((n) => n.trace_id === id)
-                  .map((n) => n.note_text)
-                  .join(" · ")}
+                </a>
+                <span>
+                  {notes
+                    .filter((n) => n.trace_id === id)
+                    .map((n) => n.note_text)
+                    .join("; ")}
+                </span>
               </label>
             ))}
           </div>
@@ -150,7 +157,7 @@ function CategoryEditor({
         <>
           <div className="actions">
             <strong>Which notes describe the same behavior?</strong>
-            <input placeholder="Filter notes or labels…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input placeholder="Filter notes…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
           <div style={{ maxHeight: 205, overflow: "auto" }}>
             {notes
@@ -158,7 +165,7 @@ function CategoryEditor({
                 [n.note_text, n.suggested_code, n.trace_id].join(" ").toLowerCase().includes(filter.toLowerCase()),
               )
               .map((n) => (
-                <label key={n.annotation_id}>
+                <label key={n.annotation_id} className="meta-inline">
                   <input
                     type="checkbox"
                     checked={ids.includes(n.annotation_id)}
@@ -166,11 +173,18 @@ function CategoryEditor({
                       setIds(e.target.checked ? [...ids, n.annotation_id] : ids.filter((id) => id !== n.annotation_id));
                       if (!name && e.target.checked) setName(n.suggested_code);
                     }}
-                  />{" "}
-                  <span className="muted">
-                    {n.trace_id} · T{n.turn_number} · {n.author}
-                  </span>{" "}
-                  <b>{n.suggested_code}</b> {n.note_text}
+                  />
+                  <span className="mono muted" style={{ fontSize: 11.5 }}>
+                    {n.trace_id}
+                  </span>
+                  <span className="mono muted" style={{ fontSize: 11.5 }}>
+                    T{n.turn_number}
+                  </span>
+                  <span className="muted" style={{ fontSize: 11.5 }}>
+                    {n.author}
+                  </span>
+                  {n.suggested_code && <b>{n.suggested_code}</b>}
+                  <span>{n.note_text}</span>
                 </label>
               ))}
           </div>
@@ -185,7 +199,7 @@ function CategoryEditor({
       />
       <details>
         <summary>Optional assistant</summary>
-        <div className="actions">
+        <div className="actions" style={{ marginTop: 6 }}>
           <Provider agent={agent} disabled={busy} />
           <ProviderHint agent={agent} />
           {busy && controller.current ? (
@@ -203,21 +217,23 @@ function CategoryEditor({
           )}
         </div>
         {draft && (
-          <div style={{ whiteSpace: "pre-wrap" }}>
-            <b>AI draft · </b>
+          <div style={{ whiteSpace: "pre-wrap", marginTop: 8 }}>
+            <div className="actions" style={{ marginBottom: 4 }}>
+              <b>AI draft</b>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setDefinition(draft);
+                  setDraft("");
+                }}
+              >
+                Use in editor
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setDraft("")}>
+                Dismiss
+              </button>
+            </div>
             {draft}
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                setDefinition(draft);
-                setDraft("");
-              }}
-            >
-              Use in editor
-            </button>
-            <button className="btn btn-sm" onClick={() => setDraft("")}>
-              Dismiss
-            </button>
           </div>
         )}
       </details>
@@ -230,6 +246,13 @@ function CategoryEditor({
             !definition.trim() ||
             (!!split && (!move.length || move.length === split.trace_count))
           }
+          title={
+            item
+              ? "Changes start a new round of checks; prior judgments remain in the export."
+              : !split
+                ? "Selected notes tag their traces as human examples."
+                : undefined
+          }
           onClick={save}
         >
           {item ? "Save definition" : split ? "Move into new category" : "Create category"}
@@ -237,13 +260,11 @@ function CategoryEditor({
         <button className="btn btn-sm" disabled={busy} onClick={() => close(false)}>
           Cancel
         </button>
-        <span className="muted">
-          {item
-            ? "Changes start a new round of checks. Prior judgments remain in the export."
-            : split
-              ? `${move.length} selected`
-              : `Selected notes (${ids.length}) tag their traces as human examples.`}
-        </span>
+        {split ? (
+          <span className="muted">{move.length} selected</span>
+        ) : !item && ids.length > 0 ? (
+          <span className="muted">{ids.length} selected</span>
+        ) : null}
       </div>
       {error && <span role="alert">{error}</span>}
     </section>
@@ -251,7 +272,10 @@ function CategoryEditor({
 }
 
 export function AxialCodesView({
-  review, regroup, running, legacy,
+  review,
+  regroup,
+  running,
+  legacy,
   dataset,
   totalTraces,
   groupFilter,
@@ -277,6 +301,7 @@ export function AxialCodesView({
   const [editing, setEditing] = useState<AxialCodeItem | null | undefined>(
     groupFilter === undefined ? undefined : null,
   );
+  const [assistedActive, setAssistedActive] = useState(false);
   const [split, setSplit] = useState<AxialCodeItem>();
   const [progress, setProgress] = useState<Awaited<ReturnType<typeof api.discovery>>>();
   const [items, setItems] = useState<AxialCodeItem[]>([]);
@@ -301,7 +326,7 @@ export function AxialCodesView({
     try {
       await api.proposeAxialCodes(dataset);
       setBanner(
-        "Created a candidate for each new label. Refine the definitions and merge overlapping labels before accepting.",
+        "Created a draft category for each distinct note code. Refine definitions and merge overlaps before accepting.",
       );
       await load();
     } catch (e) {
@@ -390,6 +415,7 @@ export function AxialCodesView({
 
   const activeCount = items.filter((i) => i.status === "active").length;
   const uniqueTaggedTraces = new Set(items.filter((i) => i.status === "active").flatMap((i) => i.trace_ids)).size;
+  const primaryGroupNotes = editing === undefined && !assistedActive;
 
   return (
     <div>
@@ -403,9 +429,11 @@ export function AxialCodesView({
           marginBottom: 14,
         }}
       >
-        <span className="mono muted" style={{ fontSize: 12.5 }}>
-          <strong style={{ color: "var(--ink-em)" }}>{activeCount} active axial codes</strong> · {uniqueTaggedTraces} /{" "}
-          {totalTraces} traces tagged
+        <span className="mono muted meta-row" style={{ fontSize: 12.5 }}>
+          <strong style={{ color: "var(--ink-em)" }}>{activeCount} active axial codes</strong>
+          <span>
+            {uniqueTaggedTraces} / {totalTraces} traces tagged
+          </span>
         </span>
         <div
           style={{
@@ -415,46 +443,11 @@ export function AxialCodesView({
             flexWrap: "wrap",
           }}
         >
-          <details className="sample-options">
-            <summary>Review settings</summary>
-            <div className="filter-box">
-              <label>
-                Size{" "}
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={size}
-                  onChange={(e) => setSize(Math.max(1, Math.min(500, Math.floor(+e.target.value))))}
-                />
-              </label>
-              <label>
-                Validation seed{" "}
-                <input type="number" value={seed} onChange={(e) => setSeed(Math.floor(+e.target.value))} />
-              </label>
-              <p>Change the seed to draw another sample. A trace can appear in more than one sample.</p>
-            </div>
-          </details>
-          <button
-            className="btn btn-sm btn-primary"
-            onClick={() => {
-              setSplit(undefined);
-              setEditing(null);
-            }}
-          >
-            Group notes
-          </button>
-          <button
-            className="btn btn-sm"
-            disabled={busy}
-            title="Make one draft per distinct label for review and merging"
-            onClick={handlePropose}
-          >
-            Suggest from labels
-          </button>
-          <button className="btn btn-sm" disabled={busy || selected.length < 2} onClick={handleMerge}>
-            Merge ({selected.length})
-          </button>
+          {selected.length >= 2 && (
+            <button className="btn btn-sm" disabled={busy} onClick={handleMerge}>
+              Merge ({selected.length})
+            </button>
+          )}
           <button
             className="btn btn-sm"
             disabled={busy || activeCount === 0}
@@ -467,17 +460,83 @@ export function AxialCodesView({
           >
             Tag all with Quail
           </button>
-          {items.length > 0 && (
-            <button
-              className="btn btn-sm btn-ghost"
-              disabled={busy}
-              style={{ color: "var(--crimson)" }}
-              title="Delete all axial codes and trace tags for this dataset"
-              onClick={() => void handleClearAll()}
-            >
-              Clear all
-            </button>
-          )}
+          <button
+            className={`btn btn-sm ${primaryGroupNotes ? "btn-primary" : ""}`}
+            onClick={() => {
+              setSplit(undefined);
+              setEditing(null);
+            }}
+          >
+            Group notes
+          </button>
+          <details className="action-menu">
+            <summary className="btn btn-sm">Actions ▾</summary>
+            <div className="action-menu-panel" style={{ minWidth: 230 }}>
+              <button
+                className="menu-item"
+                disabled={busy}
+                title="Create one draft category per distinct note code for review and merging"
+                onClick={(e) => {
+                  closeParentMenu(e.currentTarget);
+                  void handlePropose();
+                }}
+              >
+                Suggest from notes
+              </button>
+              {selected.length > 0 && selected.length < 2 && (
+                <button className="menu-item" disabled>
+                  Merge (select 2+)
+                </button>
+              )}
+              {items.length > 0 && (
+                <a
+                  className="menu-item"
+                  href={`/d/${dataset}/assessments.csv`}
+                  title="Download validation judgments comparing your latest decision with the tag at review time"
+                  onClick={(e) => closeParentMenu(e.currentTarget)}
+                >
+                  Export judgments (.csv)
+                </a>
+              )}
+              <div className="menu-divider" />
+              <div
+                className="menu-section"
+                title="Change the seed to draw another sample. A trace can appear in more than one sample."
+              >
+                <span style={{ fontWeight: 500, color: "var(--ink-strong)" }}>Review settings</span>
+                <label>
+                  <span>Sample size</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={size}
+                    onChange={(e) => setSize(Math.max(1, Math.min(500, Math.floor(+e.target.value))))}
+                  />
+                </label>
+                <label>
+                  <span>Validation seed</span>
+                  <input type="number" value={seed} onChange={(e) => setSeed(Math.floor(+e.target.value))} />
+                </label>
+              </div>
+              {items.length > 0 && (
+                <>
+                  <div className="menu-divider" />
+                  <button
+                    className="menu-item menu-item-danger"
+                    disabled={busy}
+                    title="Delete all axial codes and trace tags for this dataset"
+                    onClick={(e) => {
+                      closeParentMenu(e.currentTarget);
+                      void handleClearAll();
+                    }}
+                  >
+                    Clear all axial codes
+                  </button>
+                </>
+              )}
+            </div>
+          </details>
         </div>
       </div>
 
@@ -486,32 +545,45 @@ export function AxialCodesView({
           dataset={dataset}
           running={running}
           review={review}
-          regroup={(q) => {regroup(q); setEditing(null);}}
+          regroup={(q) => {
+            regroup(q);
+            setEditing(null);
+          }}
           legacy={legacy}
+          onPrimaryActiveChange={setAssistedActive}
         />
       )}
       {progress && progress.reviewed > 0 && (
-        <details style={{ marginBottom: 12, fontSize: 13 }}>
-          <summary>
-            Discovery · {progress.labels.length} human labels across {progress.labeled} of {progress.reviewed} reviewed
-            traces
+        <details style={{ marginBottom: 14, fontSize: 13 }}>
+          <summary
+            title="New note codes in review order. A plateau can reflect task mix or unnoted reviews — check a fresh slice before stopping."
+          >
+            <span className="meta-row">
+              <strong>Discovery</strong>
+              <span>
+                {progress.labels.length} note code{progress.labels.length === 1 ? "" : "s"} across {progress.labeled} of{" "}
+                {progress.reviewed} reviewed traces
+              </span>
+            </span>
           </summary>
-          <p>
-            New labels in review order, using the current notes. A plateau can reflect task mix or unlabeled reviews.
-            Check a fresh slice before stopping.
-          </p>
-          {progress.windows.slice(-6).map((w, i, arr) => (
-            <div key={i}>
-              Batch {progress.windows.length - arr.length + i} · {w.traces} traces · {w.new_labels.length} new{" "}
-              {w.new_labels.join(", ")}
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+            {progress.windows.slice(-6).map((w, i, arr) => (
+              <div key={i} className="meta-row" style={{ fontSize: 12.5 }}>
+                <span className="mono muted">Batch {progress.windows.length - arr.length + i}</span>
+                <span className="mono">{w.traces} traces</span>
+                <span className="mono">{w.new_labels.length} new</span>
+                {w.new_labels.length > 0 && <span className="muted">{w.new_labels.join(", ")}</span>}
+              </div>
+            ))}
+            <div style={{ marginTop: 4 }}>
+              <a href={`/d/${dataset}/discovery.json`}>All batches (.json)</a>
             </div>
-          ))}
-          <a href={`/d/${dataset}/discovery.json`}>All batches</a>
+          </div>
         </details>
       )}
       {editing !== undefined && (
         <CategoryEditor
-          categories={items.filter(item=>item.status === "active")}
+          categories={items.filter((item) => item.status === "active")}
           key={editing?.axial_code_id || "new"}
           dataset={dataset}
           item={editing}
@@ -527,26 +599,28 @@ export function AxialCodesView({
           }}
         />
       )}
-      {items.length > 0 && (
-        <p className="muted" style={{ fontSize: 13 }}>
-          Validate labels draws a blind sample from tagged and untagged traces. Counts compare the last validation per
-          trace with its tag at review time. <a href={`/d/${dataset}/assessments.csv`}>Export judgments</a>
-        </p>
-      )}
       {banner && (
         <div className="callout" style={{ marginBottom: 14 }}>
           {banner}
         </div>
       )}
 
-      <div style={{ overflowX: "auto" }}>
-        <table className="data" style={{ marginBottom: 24 }}>
+      <div className="table-wrap" style={{ marginBottom: 24, overflow: "visible" }}>
+        <table className="data">
+          <colgroup>
+            <col style={{ width: 34 }} />
+            <col style={{ width: "20%" }} />
+            <col />
+            <col style={{ width: "20%" }} />
+            <col style={{ width: 92 }} />
+            <col style={{ width: 76 }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: 32 }}></th>
-              <th>Axial Code</th>
+              <th></th>
+              <th>Axial code</th>
               <th>Definition</th>
-              <th>Open Codes Grouped</th>
+              <th>Grouped codes</th>
               <th>Status</th>
               <th style={{ textAlign: "right" }}>Traces</th>
             </tr>
@@ -555,7 +629,7 @@ export function AxialCodesView({
             {items.length === 0 && editing === undefined && (
               <tr>
                 <td colSpan={6} className="muted" style={{ padding: "18px 14px", fontSize: 13 }}>
-                  Start with <strong>Group notes</strong>. Compare proposed behaviors and error types or group your notes manually.
+                  No axial codes yet. Use <strong>Group notes</strong> to create categories from your notes.
                 </td>
               </tr>
             )}
@@ -564,6 +638,7 @@ export function AxialCodesView({
                 <td>
                   <input
                     type="checkbox"
+                    aria-label={`Select ${item.name}`}
                     checked={selected.includes(item.axial_code_id)}
                     onChange={(e) =>
                       setSelected((prev) =>
@@ -574,18 +649,17 @@ export function AxialCodesView({
                 </td>
                 <td>
                   <div style={{ fontWeight: 600, color: "var(--ink-em)" }}>{item.name}</div>
-                  {item.proposed_by === "agent" && <small className="muted">AI proposal</small>}
+                  {item.proposed_by === "agent" && <small className="muted">AI draft</small>}
                 </td>
                 <td
                   style={{
                     fontSize: 13,
                     whiteSpace: "pre-line",
-                    maxWidth: 510,
-                    overflowWrap: "anywhere",
+                    overflowWrap: "break-word",
                   }}
                 >
-                  {item.definition}
-                  <div className="actions" style={{ marginTop: 6 }}>
+                  <div>{item.definition}</div>
+                  <div className="actions" style={{ marginTop: 7, gap: 12 }}>
                     <button
                       className="text-action"
                       onClick={() => {
@@ -596,68 +670,99 @@ export function AxialCodesView({
                     >
                       Edit
                     </button>
-                    {!!item.trace_count && (
-                      <button
-                        className="text-action"
-                        onClick={() => startQueue("examples", item.axial_code_id, seed, size)}
-                      >
-                        Examples
-                      </button>
-                    )}
                     <button
                       className="text-action"
-                      onClick={() => startQueue("counterexamples", item.axial_code_id, seed, size)}
+                      title="Draws a blind sample from tagged and untagged traces and compares your latest validation against the tag at review time."
+                      onClick={() => startQueue("audit", item.axial_code_id, seed, size)}
                     >
-                      Find counterexamples
+                      Validate
                     </button>
-                    <button className="text-action" onClick={() => startQueue("audit", item.axial_code_id, seed, size)}>
-                      Validate labels
-                    </button>
-                    <details>
-                      <summary className="text-action">More</summary>
-                      <div className="actions">
+                    <details className="action-menu align-left">
+                      <summary className="text-action">More ▾</summary>
+                      <div className="action-menu-panel">
+                        {!!item.trace_count && (
+                          <button
+                            className="menu-item"
+                            onClick={(e) => {
+                              closeParentMenu(e.currentTarget);
+                              startQueue("examples", item.axial_code_id, seed, size);
+                            }}
+                          >
+                            Examples
+                          </button>
+                        )}
                         <button
-                          className="text-action"
+                          className="menu-item"
+                          onClick={(e) => {
+                            closeParentMenu(e.currentTarget);
+                            startQueue("counterexamples", item.axial_code_id, seed, size);
+                          }}
+                        >
+                          Find counterexamples
+                        </button>
+                        <button
+                          className="menu-item"
                           title="Review a uniform sample of all traces"
-                          onClick={() => startQueue("estimate", item.axial_code_id, seed, size)}
+                          onClick={(e) => {
+                            closeParentMenu(e.currentTarget);
+                            startQueue("estimate", item.axial_code_id, seed, size);
+                          }}
                         >
                           Estimate frequency
                         </button>
                         <button
-                          className="text-action"
-                          onClick={() => startQueue("misses", item.axial_code_id, seed, size)}
+                          className="menu-item"
+                          onClick={(e) => {
+                            closeParentMenu(e.currentTarget);
+                            startQueue("misses", item.axial_code_id, seed, size);
+                          }}
                         >
                           Inspect potential misses
                         </button>
                         {item.trace_count > 1 && (
                           <button
-                            className="text-action"
-                            onClick={() => {
+                            className="menu-item"
+                            onClick={(e) => {
+                              closeParentMenu(e.currentTarget);
                               setEditing(null);
                               setSplit(item);
                               window.scrollTo(0, 0);
                             }}
                           >
-                            Split
+                            Split category
                           </button>
                         )}
+                        <div className="menu-divider" />
+                        <a
+                          className="menu-item"
+                          title="Includes notes on reviewed or tagged traces"
+                          download={`${item.slug}-findings.json`}
+                          href={`/d/${dataset}/findings/${item.axial_code_id}.json`}
+                          onClick={(e) => closeParentMenu(e.currentTarget)}
+                        >
+                          Export evidence
+                        </a>
+                        <button
+                          className="menu-item menu-item-danger"
+                          disabled={busy}
+                          onClick={(e) => {
+                            closeParentMenu(e.currentTarget);
+                            void handleDeleteOne(item.axial_code_id, item.name);
+                          }}
+                        >
+                          Delete
+                        </button>
                       </div>
                     </details>
-                    <a
-                      className="text-action"
-                      title="Includes notes on reviewed or tagged traces"
-                      download={`${item.slug}-findings.json`}
-                      href={`/d/${dataset}/findings/${item.axial_code_id}.json`}
-                    >
-                      Export evidence
-                    </a>
                   </div>
                   {item.checks && Object.values(item.checks).some(Boolean) && (
-                    <small>
-                      {Object.entries(item.checks)
-                        .map(([k, v]) => `${v} ${k.replace(/_/g, " ")}`)
-                        .join(" · ")}
-                    </small>
+                    <div className="meta-inline muted" style={{ marginTop: 6, fontSize: 11.5 }}>
+                      {Object.entries(item.checks).map(([k, v]) => (
+                        <span key={k}>
+                          {v} {k.replace(/_/g, " ")}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </td>
                 <td className="mono muted" style={{ fontSize: 12 }}>
@@ -665,7 +770,11 @@ export function AxialCodesView({
                 </td>
                 <td>
                   {item.status === "candidate" ? (
-                    <button className="btn btn-sm btn-primary" onClick={() => handleAccept(item.axial_code_id)}>
+                    <button
+                      className="btn btn-sm"
+                      style={{ color: "var(--pass)", borderColor: "#c2e5d2", background: "var(--pass-soft)" }}
+                      onClick={() => handleAccept(item.axial_code_id)}
+                    >
                       Accept
                     </button>
                   ) : (
@@ -675,15 +784,6 @@ export function AxialCodesView({
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                   <button className="btn btn-sm btn-ghost mono" onClick={() => onJumpToAxialFilter(item.slug)}>
                     {item.trace_count} &rarr;
-                  </button>
-                  <button
-                    className="btn btn-sm btn-ghost"
-                    disabled={busy}
-                    title={`Delete "${item.name}"`}
-                    style={{ marginLeft: 4, color: "var(--ink-soft)" }}
-                    onClick={() => void handleDeleteOne(item.axial_code_id, item.name)}
-                  >
-                    &times;
                   </button>
                 </td>
               </tr>
@@ -704,14 +804,13 @@ export function AxialCodesView({
               marginBottom: 10,
             }}
           >
-            <div>
-              <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
-                Breakdown by Axial Code, Model &amp; Turn Count
-              </h3>
-              <div className="muted" style={{ fontSize: 12 }}>
-                Click any bar or drag across turn counts to cross-filter all three charts.
-              </div>
-            </div>
+            <h3
+              className="serif"
+              style={{ margin: 0, fontSize: 16 }}
+              title="Click any bar or drag across turn counts to cross-filter all three charts."
+            >
+              Breakdown by Axial Code, Model &amp; Turn Count
+            </h3>
             <div style={{ display: "flex", gap: 14, fontSize: 12 }} className="mono">
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <span

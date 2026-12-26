@@ -28,7 +28,7 @@ export function Provider({ agent, disabled = false }: { agent: ReturnType<typeof
       onChange={(e) => agent.select(e.target.value)}
     >
       <option value="manual">Manual</option>
-      <option value="codex">Codex · ChatGPT</option>
+      <option value="codex">Codex (ChatGPT)</option>
       <option value="claude">Claude Code</option>
     </select>
   );

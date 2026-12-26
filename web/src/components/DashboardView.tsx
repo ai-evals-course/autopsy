@@ -423,8 +423,15 @@ export function DashboardView({
                     border: "1px solid var(--border)",
                   }}
                 >
-                  <div className="mono soft" style={{ fontSize: 10.5, marginBottom: 4 }}>
-                    {m.role === "user" ? "YOU" : `${agent.provider==="codex"?"CODEX":"CLAUDE CODE"} · ${m.edited===undefined?"AI DRAFT":"EDITED DRAFT"}`}
+                  <div className="meta-inline soft" style={{ fontSize: 11.5, marginBottom: 4 }}>
+                    {m.role === "user" ? (
+                      <span>You</span>
+                    ) : (
+                      <>
+                        <span>{agent.provider === "codex" ? "Codex" : "Claude Code"}</span>
+                        <span>{m.edited === undefined ? "AI draft" : "Edited draft"}</span>
+                      </>
+                    )}
                   </div>
                   {m.role === "assistant" ? (
                     m.text ? <>
@@ -516,24 +523,29 @@ export function DashboardView({
                     )}
                     <strong style={{ fontSize: 11.5 }}>
                       {sqlProgress.status === "running"
-                        ? "Quail GPU · running query…"
+                        ? "Quail GPU running query…"
                         : sqlProgress.status === "streaming"
-                          ? "Quail GPU · streaming rows…"
+                          ? "Quail GPU streaming rows…"
                           : sqlProgress.status === "error"
-                            ? "Quail GPU · query error"
-                            : "Quail GPU · completed"}
+                            ? "Quail GPU query error"
+                            : "Quail GPU completed"}
                     </strong>
-                    <span className="soft">
-                      {sqlProgress.total_rows > 0
-                        ? `${sqlProgress.rows_done} / ${sqlProgress.total_rows} rows · `
-                        : sqlProgress.rows_done > 0
-                          ? `${sqlProgress.rows_done} rows · `
-                          : ""}
-                      {(sqlProgress.status === "running" || sqlProgress.status === "streaming"
-                        ? liveElapsed
-                        : sqlProgress.elapsed_s
-                      ).toFixed(1)}
-                      s{sqlProgress.model ? ` · ${sqlProgress.model}` : ""}
+                    <span className="soft meta-inline">
+                      {sqlProgress.total_rows > 0 ? (
+                        <span>
+                          {sqlProgress.rows_done} / {sqlProgress.total_rows} rows
+                        </span>
+                      ) : sqlProgress.rows_done > 0 ? (
+                        <span>{sqlProgress.rows_done} rows</span>
+                      ) : null}
+                      <span>
+                        {(sqlProgress.status === "running" || sqlProgress.status === "streaming"
+                          ? liveElapsed
+                          : sqlProgress.elapsed_s
+                        ).toFixed(1)}
+                        s
+                      </span>
+                      {sqlProgress.model && <span>{sqlProgress.model}</span>}
                     </span>
                     {sqlStalled && (
                       <span className="mono" style={{ color: "var(--crimson)", fontSize: 11 }}>
@@ -779,7 +791,11 @@ export function DashboardView({
                 {dropActive ? "Drop chart to add to Dashboard" : "Your dashboard is empty"}
               </h4>
               <p className="muted" style={{ margin: "0 0 16px", fontSize: 13 }}>
-                Ask the Agent on the left to generate a Mosaic chart, then drag it here to keep it.
+                {agent.provider === "manual"
+                  ? "Add the default breakdown below, or choose Codex or Claude Code on the left to generate custom charts."
+                  : !agent.enabled
+                    ? `Add the default breakdown below, or install ${agent.provider === "codex" ? "Codex CLI" : "Claude Code"} on this host to generate custom charts.`
+                    : `Ask ${agent.provider === "codex" ? "Codex" : "Claude Code"} on the left to generate a chart, then drag it here to keep it.`}
               </p>
               {defaultCharts["model-breakdown"]?.mosaic_spec && (
                 <button className="btn btn-sm" onClick={() => void addDefaultBreakdown()}>

@@ -27,7 +27,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 type Estimate = {estimated_tokens:number; estimated_usd:number};
 
 export function costPreview(estimate: Estimate) {
-  return `Rough input estimate · ${estimate.estimated_tokens.toLocaleString()} tokens. Compute ~$${estimate.estimated_usd.toFixed(5)} assuming 125k tokens/s at $3.10/h. Excludes startup, output and repeated label calls. Actual charges vary.`;
+  return `Rough input estimate: ${estimate.estimated_tokens.toLocaleString()} tokens. Compute ~$${estimate.estimated_usd.toFixed(5)} assuming 125k tokens/s at $3.10/h. Excludes startup, output and repeated calls. Actual charges vary.`;
 }
 
 export const api = {

@@ -91,26 +91,41 @@ export function CompareView({
         </button>
       </div>
 
-      <div className="callout info" style={{ marginBottom: 16 }}>
+      <div
+        className="callout info"
+        style={{ marginBottom: 16 }}
+        title="Alignment compares roles, tool calls, and exit codes. A difference alone does not establish a mistake."
+      >
         <div
-          className="mono"
+          className="mono meta-inline"
           style={{
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 600,
             color: "var(--teal)",
-            marginBottom: 4,
+            marginBottom: data.semantic_divergence || error ? 4 : 0,
           }}
         >
-          {data.left.task_id !== data.right.task_id || !data.left.task_id
-            ? "No shared task ID · Compare manually"
-            : divTurn
-              ? `First structural difference · T${divTurn}`
-              : "No structural difference detected"}
+          {data.left.task_id !== data.right.task_id || !data.left.task_id ? (
+            <>
+              <span>No shared task ID</span>
+              <span className="muted" style={{ fontWeight: 400 }}>
+                Compare manually
+              </span>
+            </>
+          ) : divTurn ? (
+            <>
+              <span>First structural difference</span>
+              <span>T{divTurn}</span>
+            </>
+          ) : (
+            <span>No structural difference detected</span>
+          )}
         </div>
-        {data.semantic_divergence ? (
-          <span>AI suggestion · {data.semantic_divergence}</span>
-        ) : (
-          "Alignment compares roles, tool calls and exit codes. A difference alone does not establish a mistake."
+        {data.semantic_divergence && (
+          <div className="meta-inline">
+            <strong>AI draft</strong>
+            <span>{data.semantic_divergence}</span>
+          </div>
         )}
         {error && <p role="alert">{error}</p>}
       </div>
@@ -124,19 +139,27 @@ export function CompareView({
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
                 }}
               >
-                <span className="mono" style={{ fontWeight: 600, color: "var(--ink-em)" }}>
-                  {idx === 0 ? "LEFT" : "RIGHT"} · {tr.trace_id} · {tr.model}
+                <span className="mono meta-inline" style={{ fontWeight: 600, color: "var(--ink-em)" }}>
+                  <span className="soft" style={{ fontWeight: 500 }}>
+                    {idx === 0 ? "Left" : "Right"}
+                  </span>
+                  <span>{tr.trace_id}</span>
+                  <span className="muted" style={{ fontWeight: 400 }}>
+                    {tr.model}
+                  </span>
                 </span>
                 <span className={`chip chip-static ${tr.outcome === "pass" ? "chip-pass" : "active"}`}>
-                  {(tr.outcome || "unknown").toUpperCase()}
+                  {tr.outcome || "unknown"}
                 </span>
               </div>
-              <div className="mono muted" style={{ fontSize: 11.5, marginTop: 4, minWidth: 0 }}>
+              <div className="mono muted meta-row" style={{ fontSize: 11.5, marginTop: 4, minWidth: 0 }}>
                 <TaskId taskId={tr.task_id} variant="text" />
-                {" · "}
-                {(tr.duration_ms / 1000).toFixed(1)} s · {tr.turn_count} turns ·{" "}
+                <span>{(tr.duration_ms / 1000).toFixed(1)} s</span>
+                <span>{tr.turn_count} turns</span>
                 {!!divTurn && <strong style={{ color: "var(--teal)" }}>differs at T{divTurn}</strong>}
               </div>
               <TurnSparkline segments={tr.span_timeline} divergenceTurn={divTurn} onSelectTurn={jump} />

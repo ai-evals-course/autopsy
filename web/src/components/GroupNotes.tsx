@@ -113,7 +113,7 @@ export function GroupNotes({
       setApproved([...approved, ...group.notes]);
       edit(groups.filter((g) => g !== group));
       setMessage(
-        `Approved “${existing?.name || group.name}” · ${new Set(examples.map((n) => n.trace_id)).size} traces tagged.`,
+        `Approved “${existing?.name || group.name}” (${new Set(examples.map((n) => n.trace_id)).size} traces tagged).`,
       );
       refresh();
     } catch (e) {
@@ -131,10 +131,12 @@ export function GroupNotes({
     return (
       <div className="group-note" key={id}>
         <div>
-          <a href={`?${query}`} target="_blank" rel="noreferrer" className="mono">
-            {n.trace_id} · {n.turn_number ? `T${n.turn_number}` : "Trace"} ↗
-          </a>{" "}
-          {verdict && <span className="muted">{verdict === "ok" ? "Looks OK" : verdict}</span>}
+          <span className="meta-inline">
+            <a href={`?${query}`} target="_blank" rel="noreferrer" className="mono">
+              {n.trace_id} {n.turn_number ? `T${n.turn_number}` : "Trace"} ↗
+            </a>
+            {verdict && <span className="muted">{verdict === "ok" ? "Looks OK" : verdict}</span>}
+          </span>
           <div>{n.note_text}</div>
           {n.quoted_excerpt && (
             <details>
@@ -173,11 +175,17 @@ export function GroupNotes({
             ? `Review by ${current.lens.toLowerCase()}`
             : plans.length
               ? "Compare AI drafts"
-              : "Group observations"}
+              : "Group notes"}
         </strong>
-        <span className="muted">
-          {evidence.length} reviewer notes
-          {sample?.mode === "round" ? " · All rounds" : sample && ` · ${sample.hits.length} traces in sample`}
+        <span className="muted meta-inline">
+          <span>
+            {evidence.length} note{evidence.length === 1 ? "" : "s"}
+          </span>
+          {sample?.mode === "round" ? (
+            <span>All rounds</span>
+          ) : (
+            sample && <span>{sample.hits.length} traces in sample</span>
+          )}
         </span>
         <button
           className="btn btn-sm btn-ghost"
@@ -202,7 +210,7 @@ export function GroupNotes({
           <div className="actions">
             <input
               type="text"
-              placeholder="Filter notes or labels…"
+              placeholder="Filter notes…"
               value={filter}
               disabled={busy}
               onChange={(e) => setFilter(e.target.value)}
@@ -216,6 +224,11 @@ export function GroupNotes({
               <button
                 className="btn btn-primary btn-sm"
                 disabled={!agent.enabled || evidence.length < 2}
+                title={
+                  sample?.mode === "round"
+                    ? "Compare specific behaviors with broader error types in one request, including approved definitions."
+                    : "Compare specific behaviors with broader error types in one request."
+                }
                 onClick={propose}
               >
                 Propose two groupings
@@ -225,37 +238,35 @@ export function GroupNotes({
               Group manually
             </button>
           </div>
-          <div className="muted" role="status">
+          <div className="muted" role="status" style={{ fontSize: 12.5 }}>
             {busy ? (
               "Comparing behaviors and error types…"
             ) : evidence.length < 2 ? (
-              "Add at least two reviewer notes or broaden the filter."
+              "Add at least two notes or broaden the filter."
             ) : (
-              <>
-                Compare specific behaviors with broader error types in one request.{" "}
-                {sample?.mode === "round" && "Include approved category definitions."}{" "}
-                <ProviderHint agent={agent} />
-              </>
+              <ProviderHint agent={agent} />
             )}
           </div>
           <details>
-            <summary>Review notes and excerpts before sharing</summary>
+            <summary>Notes to group ({numbers.length})</summary>
             {numbers.map((id) => note(id))}
           </details>
         </>
       ) : !current ? (
         <>
-          <div className="muted">
-            {plans.length === 1 ? "Only one distinct grouping came back. " : ""}
-            Expand a group to check its examples. Choose a draft to edit. Only approved groups tag traces.
-          </div>
+          {plans.length === 1 && (
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              Only one distinct grouping came back.
+            </div>
+          )}
           <div className="plan-grid">
             {plans.map((p, i) => (
-              <div className="filter-box" key={p.lens}>
+              <div className="plan-card" key={p.lens}>
                 <div className="actions">
                   <strong>By {p.lens.toLowerCase()}</strong>
-                  <span className="muted">
-                    {p.groups.length} groups · {ungrouped(p).length} ungrouped
+                  <span className="muted meta-inline">
+                    <span>{p.groups.length} groups</span>
+                    <span>{ungrouped(p).length} ungrouped</span>
                   </span>
                   <button
                     className="btn btn-sm"
@@ -271,7 +282,12 @@ export function GroupNotes({
                 {p.groups.map((g, j) => (
                   <details key={j} className="plan-row">
                     <summary>
-                      <b>{g.name || "New group"}</b> · {g.notes.length} {g.notes.length === 1 ? "note" : "notes"}
+                      <span className="meta-inline">
+                        <b>{g.name || "New group"}</b>
+                        <span className="muted">
+                          {g.notes.length} {g.notes.length === 1 ? "note" : "notes"}
+                        </span>
+                      </span>
                       <span className="rule">{g.definition}</span>
                       {plans.length === 2 && !!g.notes.length && (
                         <span className="difference">{compareGroup(g, plans[1 - i])}</span>
@@ -314,16 +330,17 @@ export function GroupNotes({
             >
               + New group
             </button>
-            <span className="muted">
-              Move notes with the menus. Approving a group tags its traces as human examples and keeps only the
-              chosen draft.
-            </span>
           </div>
           {groups.map((g, i) => (
             <details className="plan-row" key={i} open={i === 0}>
               <summary>
-                <b>{g.name || "New group"}</b> · {g.notes.length} {g.notes.length === 1 ? "note" : "notes"} ·{" "}
-                {g.proposedBy === "agent" ? "AI draft" : "Manual"}
+                <span className="meta-inline">
+                  <b>{g.name || "New group"}</b>
+                  <span className="muted">
+                    {g.notes.length} {g.notes.length === 1 ? "note" : "notes"}
+                  </span>
+                  <span className="soft">{g.proposedBy === "agent" ? "AI draft" : "Manual"}</span>
+                </span>
               </summary>
               {categories.length > 0 && (
                 <label>
@@ -370,7 +387,7 @@ export function GroupNotes({
               {g.notes.map((id) => note(id, i))}
               {g.nearMiss && (
                 <>
-                  <b>Near miss · excluded</b>
+                  <b>Near miss (excluded)</b>
                   {note(g.nearMiss)}
                 </>
               )}
@@ -378,6 +395,7 @@ export function GroupNotes({
                 <button
                   className="btn btn-sm btn-primary"
                   disabled={busy || (!g.existing && (!g.name.trim() || !g.definition.trim())) || !g.notes.length}
+                  title="Approving a group tags its traces as human examples."
                   onClick={() => approve(g)}
                 >
                   Approve group

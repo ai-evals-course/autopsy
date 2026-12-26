@@ -90,10 +90,12 @@ export function ReviewBar({
             : queue.label}
       </strong>
       <div className="actions">
-        <span className="muted">
-          {blind ? "Blind review" : hit.reason} · {reviewed}/{queue.hits.length} checked
-          {["sample", "audit", "estimate", "random", "unannotated"].includes(queue.mode) &&
-            ` · seed ${queue.seed}`}
+        <span className="muted meta-row">
+          <span>{blind ? "Blind review" : hit.reason}</span>
+          <span className="mono">{reviewed}/{queue.hits.length} checked</span>
+          {["sample", "audit", "estimate", "random", "unannotated"].includes(queue.mode) && (
+            <span className="mono">seed {queue.seed}</span>
+          )}
         </span>
         {choices.map(([value, name]) => (
           <button
@@ -128,17 +130,29 @@ export function ReviewBar({
       </div>
       {error && <span role="alert">{error}</span>}
       {reviewed === queue.hits.length && (
-        <div role="status" className="muted">
-          {choices.map(([v, n]) => `${n} ${queue.hits.filter((h) => h.verdict === v).length}`).join(" · ")}
-          {queue.mode === "estimate" ? (
-            <div>
-              Uniform draw · {n} of {queue.population} traces ·{" "}
-              {unsure
-                ? `Unresolved cases put the sample between ${percent(yes / n)} and ${percent((yes + unsure) / n)}. Resolve them before estimating frequency.`
-                : `${yes}/${n} match (${percent(proportion)}) · ${n === queue.population ? "full review" : `approximate 95% Wilson interval ${percent(center - half)}–${percent(center + half)} assuming independent traces`}`}
+        <div role="status" className="muted" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span className="meta-inline">
+            {choices.map(([v, label]) => (
+              <span key={v}>
+                {label} {queue.hits.filter((h) => h.verdict === v).length}
+              </span>
+            ))}
+            {!independent && queue.mode !== "random" && queue.mode !== "estimate" && (
+              <span>Targeted sample (use counts for discovery only)</span>
+            )}
+          </span>
+          {queue.mode === "estimate" && (
+            <div className="meta-inline">
+              <span>Uniform draw</span>
+              <span className="mono">
+                {n} of {queue.population} traces
+              </span>
+              <span>
+                {unsure
+                  ? `Unresolved cases put the sample between ${percent(yes / n)} and ${percent((yes + unsure) / n)}. Resolve them before estimating frequency.`
+                  : `${yes}/${n} match (${percent(proportion)})${n === queue.population ? " (full review)" : ` — approximate 95% Wilson interval ${percent(center - half)}–${percent(center + half)} assuming independent traces`}`}
+              </span>
             </div>
-          ) : (
-            !independent && queue.mode !== "random" && " · Targeted sample. Use counts for discovery only."
           )}
         </div>
       )}

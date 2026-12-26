@@ -346,9 +346,9 @@ export function TraceReaderView({
     }
     const name = call.name;
     const signature = name + call.args_json;
-    if (/handoff|transfer|escalate|delegate/i.test(name)) events.set(turn.turn, `Handoff call · ${name}`);
-    else if (failed.has(name)) events.set(turn.turn, `Retry · ${name}`);
-    else if (lastCall === signature) events.set(turn.turn, `Repeated call · ${name}`);
+    if (/handoff|transfer|escalate|delegate/i.test(name)) events.set(turn.turn, `Handoff call ${name}`);
+    else if (failed.has(name)) events.set(turn.turn, `Retry ${name}`);
+    else if (lastCall === signature) events.set(turn.turn, `Repeated call ${name}`);
     if (turn.has_error) failed.add(name);
     else if (turn.spans.some((sp) => sp.kind === "tool_result")) {
       if (failed.has(name)) events.set(turn.turn, `${name} returned OK after an error`);
@@ -400,8 +400,11 @@ export function TraceReaderView({
             >
               &larr;
             </button>
-            <span className="mono" style={{ fontSize: 12 }}>
-              {codeCursor.label} · {codeCursor.index + 1} of {codeCursor.total}
+            <span className="mono meta-inline" style={{ fontSize: 12 }}>
+              <span>{codeCursor.label}</span>
+              <span className="muted">
+                {codeCursor.index + 1} of {codeCursor.total}
+              </span>
             </span>
             <button
               type="button"
@@ -419,20 +422,30 @@ export function TraceReaderView({
         </span>
         {!hidden && (
           <>
-            <span className="mono muted">
-              {detail.model} · {detail.outcome || "unknown"} · {detail.turn_count} turns ·{" "}
-              {(detail.duration_ms / 1000).toFixed(1)} s · {detail.human_views} views · {detail.ai_review_count} AI
+            <span className="mono muted meta-row" style={{ fontSize: 12.5 }}>
+              <span>{detail.model}</span>
+              <span>{detail.outcome || "unknown"}</span>
+              <span>{detail.turn_count} turns</span>
+              <span>{(detail.duration_ms / 1000).toFixed(1)} s</span>
             </span>
-            {detail.review_status === "uncoded" ? (
-              <span className="chip chip-warn chip-static">uncoded</span>
-            ) : detail.review_status === "no_issue" ? (
-              <span className="chip chip-pass chip-static">no AI flag</span>
+            {detail.review_status === "uncoded" ? null : detail.review_status === "no_issue" ? (
+              <span className="chip chip-pass chip-static">no AI issue</span>
             ) : detail.review_status === "accepted" ? (
               <span className="chip chip-pass chip-static mono">✓ {detail.open_code || "accepted"}</span>
             ) : detail.review_status === "stale" ? (
-              <span className="chip chip-warn chip-static mono">{detail.open_code} · stale</span>
+              <span className="meta-inline" style={{ gap: 6 }}>
+                <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
+                  {detail.open_code}
+                </span>
+                <span className="chip chip-warn chip-static">AI draft (stale)</span>
+              </span>
             ) : (
-              <span className="chip chip-plum chip-static mono">{detail.open_code} · AI draft</span>
+              <span className="meta-inline" style={{ gap: 6 }}>
+                <span className="mono" style={{ fontSize: 12, fontWeight: 500 }}>
+                  {detail.open_code}
+                </span>
+                <span className="chip chip-plum chip-static">AI draft</span>
+              </span>
             )}
             <div style={{ flex: 1 }} />
             <button className="btn btn-sm btn-ghost" onClick={() => setShowAllNotes((v) => !v)}>
@@ -441,26 +454,26 @@ export function TraceReaderView({
             {detail.compare_candidates.length > 1 && (
               <select
                 aria-label="Related traces"
-                style={{ maxWidth: 140 }}
+                style={{ maxWidth: 160 }}
                 value=""
                 onChange={(e) => onOpenTrace(e.target.value)}
               >
                 <option value="">Related traces</option>
                 {detail.compare_candidates.map((c) => (
                   <option key={c.trace_id} value={c.trace_id}>
-                    {c.model} · {c.outcome || "unknown"} · {c.trace_id}
+                    {c.model} ({c.outcome || "unknown"}) {c.trace_id}
                   </option>
                 ))}
               </select>
             )}
             {partner && (
               <button className="btn btn-sm" onClick={() => onStartCompare(detail.trace_id, partner.trace_id)}>
-                {partner.outcome === "pass" ? "Compare with success" : `Compare · ${partner.outcome || "other run"}`}
+                {partner.outcome === "pass" ? "Compare with success" : `Compare (${partner.outcome || "other run"})`}
               </button>
             )}
           </>
         )}
-        <label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5 }}>
           <input
             type="checkbox"
             disabled={independent}
@@ -469,12 +482,12 @@ export function TraceReaderView({
               setBlind(e.target.checked);
               setReveal(false);
             }}
-          />{" "}
+          />
           Blind review
         </label>
         {blind && !independent && (
           <button className="btn btn-sm" onClick={() => setReveal(!reveal)}>
-            {hidden ? "Reveal" : "Hide labels"}
+            {hidden ? "Reveal" : "Hide codes"}
           </button>
         )}
       </div>
@@ -515,14 +528,13 @@ export function TraceReaderView({
           }}
           className="muted"
         >
-          <span>Select text or use + Note in the margin</span>
           <span>
             <span className="status-dot" style={{ background: "#c41230" }} />
             non-zero exit
           </span>
           <span>
             <span className="status-dot" style={{ background: "#8a3d7c" }} />
-            {hidden ? "labels hidden" : detail.open_code || "code evidence"}
+            {hidden ? "codes hidden" : detail.open_code || "code evidence"}
           </span>
         </div>
       </div>
@@ -532,10 +544,12 @@ export function TraceReaderView({
       ((detail.reward !== undefined && detail.reward !== null) || Object.keys(detail.metadata || {}).length > 0) ? (
         <details style={{ marginBottom: 14 }}>
           <summary>
-            Trace attributes
-            {detail.reward !== undefined && detail.reward !== null
-              ? ` · grader score: ${detail.reward.toFixed(2)}`
-              : ""}
+            <span className="meta-row">
+              <span>Trace attributes</span>
+              {detail.reward !== undefined && detail.reward !== null && (
+                <span className="mono soft">grader score {detail.reward.toFixed(2)}</span>
+              )}
+            </span>
           </summary>
           <div
             className="mono"
@@ -582,7 +596,10 @@ export function TraceReaderView({
         <div className="reader-tools actions">
           {goal && (
             <details className="goal">
-              <summary>Goal · {goal}</summary>
+              <summary>
+                <span className="soft" style={{ marginRight: 6 }}>Goal</span>
+                {goal}
+              </summary>
               <div>{goal}</div>
             </details>
           )}
@@ -618,7 +635,7 @@ export function TraceReaderView({
               <option value="">Tool events ({events.size})</option>
               {[...events].map(([n, label]) => (
                 <option key={n} value={n}>
-                  T{n} · {label}
+                  T{n} {label}
                 </option>
               ))}
             </select>
@@ -629,24 +646,30 @@ export function TraceReaderView({
             </label>
           )}
           <details className="sample-options">
-            <summary>J / K · shortcuts</summary>
-            <div className="filter-box">
-              J / K · next / previous trace
-              <br />
-              <button className="text-action" onClick={() => onUnreviewed(1)}>
-                U · Next unreviewed
+            <summary>Shortcuts ▾</summary>
+            <div className="filter-box shortcuts-grid">
+              <kbd>J / K</kbd>
+              <span>Next / previous trace</span>
+              <kbd>U</kbd>
+              <button className="text-action" style={{ textAlign: "left" }} onClick={() => onUnreviewed(1)}>
+                Next unreviewed
               </button>
-              <button className="text-action" onClick={() => onUnreviewed(-1)}>
-                Shift+U · Previous unreviewed
+              <kbd>Shift+U</kbd>
+              <button className="text-action" style={{ textAlign: "left" }} onClick={() => onUnreviewed(-1)}>
+                Previous unreviewed
               </button>
-              <br />[ / ] · previous / next turn
-              <br />P / N · previous / next note
-              <br />A · annotate focused turn
-              <br />/ · search trace
-              <br />
-              Ctrl or ⌘ + Enter · save
-              <br />
-              Esc · back
+              <kbd>[ / ]</kbd>
+              <span>Previous / next turn</span>
+              <kbd>P / N</kbd>
+              <span>Previous / next note</span>
+              <kbd>A</kbd>
+              <span>Annotate focused turn</span>
+              <kbd>/</kbd>
+              <span>Search trace</span>
+              <kbd>⌘/Ctrl+Enter</kbd>
+              <span>Save note</span>
+              <kbd>Esc</kbd>
+              <span>Back to traces</span>
             </div>
           </details>
           {selection && (
@@ -690,7 +713,8 @@ export function TraceReaderView({
       )}
       {!hidden && detail.open_code && !detail.evidence_turn && detail.review_status !== "accepted" && (
         <div className="actions">
-          No verified turn · {detail.open_code}
+          <span className="muted">No verified turn</span>
+          <span className="mono">{detail.open_code}</span>
           <button className="btn btn-sm" onClick={() => handleReviewCode("accepted")}>
             Accept
           </button>
@@ -725,7 +749,8 @@ export function TraceReaderView({
                 const count = new Set(allNotes.filter((n) => n.suggested_code === label).map((n) => n.trace_id)).size;
                 return count > 1 ? (
                   <button className="chip" key={label} onClick={() => onGroup(label)}>
-                    Group {label} · {count} traces
+                    <span>Group {label}</span>
+                    <span className="soft">({count} traces)</span>
                   </button>
                 ) : null;
               })}
@@ -759,7 +784,7 @@ export function TraceReaderView({
                     }}
                   >
                     {n.trace_id}
-                    {n.turn_number ? ` · T${n.turn_number}` : ""}
+                    {n.turn_number ? ` T${n.turn_number}` : ""}
                   </button>
                   {n.note_text}
                 </div>
@@ -830,7 +855,7 @@ export function TraceReaderView({
               <div key={turn.turn} className="nb-row">
                 <div />
                 <button className="text-action" onClick={() => setFocusTurn(turn.turn)}>
-                  Show T{turn.turn} · {events.get(turn.turn)}
+                  Show T{turn.turn} ({events.get(turn.turn)})
                 </button>
               </div>
             );
@@ -842,14 +867,16 @@ export function TraceReaderView({
                 {!hidden && turn.is_evidence && turn.evidence_label && (
                   <div className="nb-note-card quail-code">
                     <div
-                      className="mono"
+                      className="mono meta-inline"
                       style={{
                         fontSize: 11,
                         fontWeight: 600,
                         color: "var(--plum)",
+                        gap: "2px 8px",
                       }}
                     >
-                      {turn.human_evidence ? "Human category" : "Quail"} · {turn.evidence_label}
+                      <span>{turn.human_evidence ? "Human category" : "AI draft"}</span>
+                      <span>{turn.evidence_label}</span>
                     </div>
                     {turn.evidence_explanation && (
                       <div
@@ -944,15 +971,19 @@ export function TraceReaderView({
                           Linked note ↗{" "}
                         </button>
                       ))}
-                      <div className="mono muted">
-                        {ann.author === "agent" ? "Agent draft · " : ""}
-                        {ann.suggested_code}
-                        {ann.is_exemplar && " · example"}
-                      </div>
-                      <div className="actions">
-                        {!hidden && <button className="text-action" onClick={() => startQueue("similar", ann.annotation_id)}>
-                          Find similar
-                        </button>}
+                      {(ann.author === "agent" || ann.suggested_code || ann.is_exemplar) && (
+                        <div className="mono muted meta-inline" style={{ fontSize: 11, marginTop: 4 }}>
+                          {ann.author === "agent" && <span>AI draft</span>}
+                          {ann.suggested_code && <span>{ann.suggested_code}</span>}
+                          {ann.is_exemplar && <span>example</span>}
+                        </div>
+                      )}
+                      <div className="actions" style={{ marginTop: 4 }}>
+                        {!hidden && (
+                          <button className="text-action" onClick={() => startQueue("similar", ann.annotation_id)}>
+                            Find similar
+                          </button>
+                        )}
                         <button className="text-action" onClick={() => compose(turn.turn, ann)}>
                           Edit
                         </button>
@@ -964,7 +995,7 @@ export function TraceReaderView({
                               if (!composingTurn) void suggestLabel(ann);
                             }}
                           >
-                            Suggest label
+                            Suggest code
                           </button>
                         )}
                       </div>
@@ -976,7 +1007,7 @@ export function TraceReaderView({
                         }}
                       >
                         <span className="mono soft" style={{ fontSize: 10.5 }}>
-                          note · T{turn.turn}
+                          T{turn.turn}
                         </span>
                         <button className="nb-note-del" onClick={() => handleDeleteNote(ann.annotation_id)}>
                           Delete
@@ -990,7 +1021,7 @@ export function TraceReaderView({
                     .filter((a) => a.related_turns?.includes(turn.turn))
                     .map((a) => (
                       <button className="text-action" key={a.annotation_id} onClick={() => jump([a.turn_number])}>
-                        ↖ T{a.turn_number} · {a.suggested_code || "Related note"}
+                        ↖ T{a.turn_number} {a.suggested_code || "Related note"}
                       </button>
                     ))}
                 {isComposing ? (
@@ -1024,7 +1055,7 @@ export function TraceReaderView({
                           type="button"
                           key={tag}
                           onClick={(e) => {
-                            setNoteText((value) => value + (value ? "\n" : "") + tag + " · ");
+                            setNoteText((value) => value + (value ? "\n" : "") + tag + ": ");
                             e.currentTarget.parentElement?.parentElement?.querySelector("textarea")?.focus();
                           }}
                         >
@@ -1038,11 +1069,13 @@ export function TraceReaderView({
                       </button>
                     )}
                     {labelDraft && (
-                      <div>
-                        {["manual", null].includes(sessionStorage.getItem("autopsy:provider"))
-                          ? "From note"
-                          : "AI draft"}{" "}
-                        · {labelDraft}{" "}
+                      <div className="meta-inline" style={{ fontSize: 12 }}>
+                        <span className="muted">
+                          {["manual", null].includes(sessionStorage.getItem("autopsy:provider"))
+                            ? "From note"
+                            : "AI draft"}
+                        </span>
+                        <span className="mono">{labelDraft}</span>
                         <button
                           className="text-action"
                           onClick={() => {
@@ -1050,13 +1083,13 @@ export function TraceReaderView({
                             setLabelDraft("");
                           }}
                         >
-                          Use label
+                          Use code
                         </button>
                       </div>
                     )}
                     <input
-                      placeholder="Short label (optional)"
-                      aria-label="Short label"
+                      placeholder="Short code (optional)"
+                      aria-label="Short code"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
                     />
@@ -1084,7 +1117,10 @@ export function TraceReaderView({
                                     )
                                   }
                                 />{" "}
-                                {n.trace_id} T{n.turn_number} · {n.note_text}
+                                <span className="mono muted">
+                                  {n.trace_id} T{n.turn_number}
+                                </span>{" "}
+                                {n.note_text}
                               </label>
                             ))}
                         </div>

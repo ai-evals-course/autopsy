@@ -36,7 +36,7 @@ export function UploadModal({
       setResult(
         `Imported ${res.imported_traces} traces (${res.imported_spans} spans)` +
           (res.skipped_duplicates ? `, skipped ${res.skipped_duplicates} duplicates` : "") +
-          (res.formats?.length ? ` · formats: ${res.formats.join(", ")}` : ""),
+          (res.formats?.length ? ` (formats: ${res.formats.join(", ")})` : ""),
       );
       onImported(slug);
     } catch (err) {

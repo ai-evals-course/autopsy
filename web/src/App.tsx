@@ -395,7 +395,7 @@ export default function App() {
           sql_text: prev?.sql_text,
           metrics: d.metrics ?? prev?.metrics,
         }));
-        setLiveStatus(`coded ${d.completed_rows ?? 0} traces · up to date`);
+        setLiveStatus(`coded ${d.completed_rows ?? 0} traces, up to date`);
       } catch {
         setLiveStatus("up to date");
       }
@@ -673,7 +673,7 @@ export default function App() {
           >
             {health.backend === "unconfigured"
               ? "Start / connect Quail GPU"
-              : `Quail GPU · ${health.quail_model}`}
+              : `Quail GPU (${health.quail_model})`}
           </button>
         )}
         {codingBusy ? (
@@ -701,7 +701,7 @@ export default function App() {
           className={`btn btn-sm ${liveDrawerOpen ? "btn-primary" : "btn-ghost"}`}
           onClick={() => setLiveDrawerOpen(!liveDrawerOpen)}
         >
-          Open codes ({openCodes.length})
+          AI drafts ({openCodes.length})
         </button>
       </header>
 
@@ -752,13 +752,15 @@ export default function App() {
                     ? `Quail ${activeRun.run_type.replaceAll("_", " ")} stopped`
                     : `Quail ${activeRun.run_type.replaceAll("_", " ")} failed`}
             </strong>
-            <span className="mono muted" style={{ fontSize: 12 }}>
-              {activeRun.completed_rows} / {activeRun.total_rows} traces (
-              {activeRun.total_rows > 0
-                ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
-                : 0}
-              %)
-              {activeRun.status === "running" && activeRun.phase ? ` · ${activeRun.phase}` : ""}
+            <span className="mono muted meta-inline" style={{ fontSize: 12 }}>
+              <span>
+                {activeRun.completed_rows} / {activeRun.total_rows} traces (
+                {activeRun.total_rows > 0
+                  ? Math.min(100, Math.round((activeRun.completed_rows / activeRun.total_rows) * 100))
+                  : 0}
+                %)
+              </span>
+              {activeRun.status === "running" && activeRun.phase && <span>{activeRun.phase}</span>}
             </span>
             {activeRun.metrics?.wall_s !== undefined && (
               <span className="mono muted" style={{ fontSize: 11.5 }}>
@@ -766,11 +768,11 @@ export default function App() {
               </span>
             )}
             {activeRun.metrics?.fresh_tokens !== undefined && (
-              <span className="mono muted" style={{ fontSize: 11.5 }}>
-                {activeRun.metrics.fresh_tokens.toLocaleString()} fresh tok
-                {activeRun.metrics.cached_tokens
-                  ? ` · ${activeRun.metrics.cached_tokens.toLocaleString()} KV cached`
-                  : ""}
+              <span className="mono muted meta-inline" style={{ fontSize: 11.5 }}>
+                <span>{activeRun.metrics.fresh_tokens.toLocaleString()} fresh tok</span>
+                {activeRun.metrics.cached_tokens ? (
+                  <span>{activeRun.metrics.cached_tokens.toLocaleString()} KV cached</span>
+                ) : null}
               </span>
             )}
             {activeRun.metrics?.usd_per_query !== undefined && (
@@ -977,7 +979,7 @@ export default function App() {
           <aside className="side-pane">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
               <h3 className="serif" style={{ margin: 0, fontSize: 16 }}>
-                Live Open Codes
+                AI drafts
               </h3>
               <button className="btn btn-sm btn-ghost" onClick={() => setLiveDrawerOpen(false)}>
                 Close
@@ -991,7 +993,7 @@ export default function App() {
                 <button
                   className="btn btn-sm"
                   style={{ flex: 1, justifyContent: "center", fontSize: 11 }}
-                  title="Dismiss all unaccepted AI-generated open codes (keeps accepted codes and notes)"
+                  title="Dismiss all unaccepted AI drafts (keeps accepted codes and notes)"
                   onClick={() => void handleClearOpenCodes(true)}
                 >
                   Reject AI drafts
@@ -999,7 +1001,7 @@ export default function App() {
                 <button
                   className="btn btn-sm btn-ghost"
                   style={{ fontSize: 11, color: "var(--crimson)" }}
-                  title="Clear all open codes (keeps human notes)"
+                  title="Clear all AI drafts and accepted codes (keeps notes)"
                   onClick={() => void handleClearOpenCodes(false)}
                 >
                   Clear all
@@ -1008,7 +1010,7 @@ export default function App() {
             )}
             {openCodes.length === 0 ? (
               <p className="muted" style={{ fontSize: 12.5 }}>
-                No AI labels yet. Use Quail open coding or group your own notes in Axial Codes.
+                No AI drafts yet. Run Quail open coding or group your notes in Axial Codes.
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
