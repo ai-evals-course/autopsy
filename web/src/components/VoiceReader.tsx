@@ -512,6 +512,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const height = Math.max(240, y(duration, scale) + 96);
   const tickStep = scale <= 18 ? 5 : scale <= 32 ? 2 : 1;
   const hasBg = columns[2].length > 0;
+  const visibleLanes = hasBg ? lanes : (["caller", "model"] as const);
 
   return (
     <section className="voice-reader" aria-label="Voice trace">
@@ -524,7 +525,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
           {playing ? <PauseIcon /> : <PlayIcon />}
           <span>{playing ? "Pause" : "Play"}</span>
         </button>
-        <span className="mono muted" style={{ fontSize: 12.5 }}>
+        <span className="tabular muted" style={{ fontSize: 12.5 }}>
           {seconds(position)} / {seconds(duration)}
         </span>
         {available.length > 0 && (
@@ -603,7 +604,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
         <div className="vr-scroll">
           <div className={`vr-head vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}>
             <div className="vr-head-time">Time</div>
-            {lanes.map((l) => (
+            {visibleLanes.map((l) => (
               <div key={l} className={l}>
                 <span>{labels[l]}</span>
                 {l !== "background" && !tracks.includes(l) && <small className="vr-no-rec">No recording</small>}
@@ -632,7 +633,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
                   </button>
                 ))}
               </div>
-              {lanes.map((lane, i) => (
+              {visibleLanes.map((lane, i) => (
                 <EventLane
                   key={lane}
                   lane={lane}
@@ -656,7 +657,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
               <>
                 <div className={"vr-heading " + selected.lane}>
                   <span>{labels[selected.lane]}</span>
-                  <span className="mono" style={{ fontWeight: 400 }}>
+                  <span className="tabular" style={{ fontWeight: 400 }}>
                     {seconds(selected.start_ms)}
                     {selected.end_ms > selected.start_ms && `–${seconds(selected.end_ms)}`}
                   </span>
@@ -714,7 +715,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
           </div>
           <div className="vr-notes">
             <h4>
-              Note at <span className="mono">{seconds(anchor?.ms ?? position)}</span>
+              Note at <span className="tabular">{seconds(anchor?.ms ?? position)}</span>
             </h4>
             <textarea
               ref={noteBox}

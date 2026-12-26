@@ -131,8 +131,8 @@ export function UploadModal({
         </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-          <label className="mono muted" style={{ fontSize: 12 }}>
-            Dataset:
+          <label className="muted" style={{ fontSize: 12.5 }}>
+            Dataset
           </label>
           <input
             type="text"

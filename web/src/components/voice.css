@@ -204,7 +204,8 @@
 }
 
 .vr-grid.vr-grid-no-bg {
-  grid-template-columns: 40px minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 0.36fr);
+  grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr);
+  min-width: 520px;
 }
 
 .vr-head {

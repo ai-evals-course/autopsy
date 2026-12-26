@@ -71,6 +71,10 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 .serif {
   font-family: var(--serif);
 }
@@ -567,20 +571,6 @@ table.data tbody tr:hover td {
   grid-template-columns: minmax(520px, 46%) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
-}
-
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.82); }
-}
-
-.pulse-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-  animation: pulse-dot 1.2s ease-in-out infinite;
 }
 
 .chat-pane {

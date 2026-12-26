@@ -99,11 +99,8 @@ export function TracesView({
   qs.set("export", "true");
   const suffixQs = qs.toString() ? `?${qs.toString()}` : "";
 
-  const rCounts = Object.fromEntries((data.filters.review_status || []).map((x) => [x.value, x.count]));
   const hasActiveFilters =
     outcome !== "all" || axialCode !== "all" || reviewStatus !== "all" || model !== "all";
-  const hasProgress =
-    rCounts.uncoded !== data.total_dataset_traces || data.filters.axial_codes.length > 0;
 
   const pages = (
     <div className="actions">
@@ -115,7 +112,7 @@ export function TracesView({
       >
         ←
       </button>
-      <span className="mono muted">
+      <span className="tabular muted" style={{ fontSize: 12.5 }}>
         {data.total_count ? `${data.offset + 1}–${data.offset + data.rows.length} of ${data.total_count}` : "0 matches"}
       </span>
       <button
@@ -131,28 +128,6 @@ export function TracesView({
 
   return (
     <div>
-      {hasProgress && (
-        <div
-          className="mono muted meta-row"
-          style={{
-            fontSize: 12,
-            marginBottom: 12,
-            padding: "7px 12px",
-            background: "var(--subtle)",
-            border: "1px solid var(--border)",
-            borderRadius: 5,
-            width: "100%",
-          }}
-        >
-          <strong style={{ color: "var(--ink-em)" }}>{data.total_dataset_traces} traces</strong>
-          <span style={{ color: "var(--pass)" }}>{rCounts.accepted ?? 0} accepted</span>
-          <span style={{ color: "var(--plum)" }}>{rCounts.ai_draft ?? 0} AI draft</span>
-          <span style={{ color: "var(--warn)" }}>{rCounts.stale ?? 0} stale</span>
-          <span>{rCounts.uncoded ?? 0} uncoded</span>
-          <span className="soft">{rCounts.no_issue ?? 0} no AI issue</span>
-        </div>
-      )}
-
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         <input
           type="text"
@@ -430,17 +405,17 @@ export function TracesView({
                           {row.trace_id}
                         </button>
                       </span>
-                      <span className="mono soft" style={{ fontSize: 12 }}>
+                      <span className="soft" style={{ fontSize: 12.5 }}>
                         {row.model}
                       </span>
                       {row.source_format === "voice" && <span className="chip chip-static">Voice</span>}
                       {row.duration_ms > 0 && (
-                        <span className="mono soft" style={{ fontSize: 11.5 }}>
+                        <span className="tabular soft" style={{ fontSize: 12 }}>
                           {(row.duration_ms / 1000).toFixed(1)}s
                         </span>
                       )}
                       {row.note_count > 0 && (
-                        <span className="mono soft" style={{ fontSize: 11.5 }}>
+                        <span className="tabular soft" style={{ fontSize: 12 }}>
                           {row.note_count} note{row.note_count > 1 ? "s" : ""}
                         </span>
                       )}
@@ -472,7 +447,7 @@ export function TracesView({
                       {row.review_status === "uncoded" ? (
                         !hasVerdict && <span className="soft">—</span>
                       ) : row.review_status === "no_issue" ? (
-                        <span className="muted mono" style={{ fontSize: 12 }}>
+                        <span className="muted" style={{ fontSize: 12 }}>
                           no AI issue
                         </span>
                       ) : row.review_status === "accepted" ? (
@@ -480,7 +455,7 @@ export function TracesView({
                           <span className="mono" style={{ fontSize: 12, fontWeight: 500, color: "var(--pass)" }}>
                             ✓ {row.open_code || "noted"}
                           </span>
-                          <span className="soft mono" style={{ fontSize: 10.5 }}>
+                          <span className="soft" style={{ fontSize: 11 }}>
                             accepted
                           </span>
                         </>
@@ -504,7 +479,7 @@ export function TracesView({
                         </>
                       )}
                       {hasVerdict && (
-                        <span className="mono muted" style={{ fontSize: 11 }}>
+                        <span className="muted" style={{ fontSize: 11.5 }}>
                           Review: {row.verdict === "ok" ? "Looks OK" : row.verdict}
                         </span>
                       )}

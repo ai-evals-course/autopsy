@@ -482,18 +482,13 @@ export function DashboardView({
                   )}
                   {m.streaming && (
                     <div
-                      className="mono"
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
                         marginTop: 8,
-                        fontSize: 10.5,
+                        fontSize: 12,
                         color: "var(--ink-muted)",
                       }}
                     >
-                      <span className="pulse-dot" style={{ background: "var(--crimson)" }} />
-                      {m.status || (m.text ? "streaming…" : m.tools?.length ? "running tools…" : "thinking…")}
+                      {m.status || (m.text ? "Streaming…" : m.tools?.length ? "Running tools…" : "Thinking…")}
                     </div>
                   )}
                 </div>
@@ -515,13 +510,10 @@ export function DashboardView({
                   }}
                 >
                   <div
-                    className="mono"
-                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, marginBottom: 6 }}
+                    className="tabular"
+                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 6 }}
                   >
-                    {(sqlProgress.status === "running" || sqlProgress.status === "streaming") && (
-                      <span className="pulse-dot" style={{ background: "#137a45" }} />
-                    )}
-                    <strong style={{ fontSize: 11.5 }}>
+                    <strong style={{ fontSize: 12 }}>
                       {sqlProgress.status === "running"
                         ? "Quail GPU running query…"
                         : sqlProgress.status === "streaming"
@@ -757,12 +749,12 @@ export function DashboardView({
           <h3 className="serif" style={{ margin: 0, fontSize: 18 }}>
             Dashboard
           </h3>
-          <span className="muted mono" style={{ fontSize: 11.5 }}>
+          <span className="muted tabular" style={{ fontSize: 12 }}>
             {savedCharts.length + draftCharts.length} chart
             {savedCharts.length + draftCharts.length === 1 ? "" : "s"}
           </span>
           <div style={{ flex: 1 }} />
-          <div style={{ display: "flex", gap: 14, fontSize: 12 }} className="mono">
+          <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
               <span style={{ width: 10, height: 10, borderRadius: 2, background: "#c41230", display: "inline-block" }} />
               fail

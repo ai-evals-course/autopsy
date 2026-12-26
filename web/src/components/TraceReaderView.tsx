@@ -121,6 +121,7 @@ export function TraceReaderView({
   const generation = useRef(0);
   const [focusTurn, setFocusTurn] = useState<number | null>(initialFocusTurn ?? null);
   const [showAllNotes, setShowAllNotes] = useState(false);
+  const [notesLimit, setNotesLimit] = useState(12);
   const [promptSql, setPromptSql] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
@@ -407,7 +408,7 @@ export function TraceReaderView({
             >
               &larr;
             </button>
-            <span className="mono meta-inline" style={{ fontSize: 12 }}>
+            <span className="tabular meta-inline" style={{ fontSize: 12.5 }}>
               <span>Call</span>
               <span className="muted">
                 {callIndex + 1} of {calls.length}
@@ -434,7 +435,7 @@ export function TraceReaderView({
             >
               &larr;
             </button>
-            <span className="mono meta-inline" style={{ fontSize: 12 }}>
+            <span className="tabular meta-inline" style={{ fontSize: 12.5 }}>
               <span>{codeCursor.label}</span>
               <span className="muted">
                 {codeCursor.index + 1} of {codeCursor.total}
@@ -456,7 +457,7 @@ export function TraceReaderView({
         </span>
         {!hidden && (
           <>
-            <span className="mono muted meta-row" style={{ fontSize: 12.5 }}>
+            <span className="tabular muted meta-row" style={{ fontSize: 12.5 }}>
               <span>{detail.model}</span>
               <span>{detail.outcome || "unknown"}</span>
               <span>
@@ -600,7 +601,7 @@ export function TraceReaderView({
             <span className="meta-row">
               <span>Trace attributes</span>
               {detail.reward !== undefined && detail.reward !== null && (
-                <span className="mono soft">grader score {detail.reward.toFixed(2)}</span>
+                <span className="tabular soft">grader score {detail.reward.toFixed(2)}</span>
               )}
             </span>
           </summary>
@@ -810,7 +811,7 @@ export function TraceReaderView({
                 ) : null;
               })}
             </div>
-            {allNotes.map((n) => (
+            {allNotes.slice(0, notesLimit).map((n) => (
               <div
                 key={n.annotation_id}
                 style={{
@@ -848,6 +849,13 @@ export function TraceReaderView({
                 </button>
               </div>
             ))}
+            {allNotes.length > notesLimit && (
+              <div>
+                <button className="text-action" onClick={() => setNotesLimit((n) => n + 20)}>
+                  Show more ({allNotes.length - notesLimit} remaining)
+                </button>
+              </div>
+            )}
           </div>
           <details style={{ marginTop: 10 }}>
             <summary>Inspect compiled Quail AI.MAP query</summary>

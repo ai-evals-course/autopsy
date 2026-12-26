@@ -90,11 +90,11 @@ export function ReviewBar({
             : queue.label}
       </strong>
       <div className="actions">
-        <span className="muted meta-row">
+        <span className="muted meta-row tabular">
           <span>{blind ? "Blind review" : hit.reason}</span>
-          <span className="mono">{reviewed}/{queue.hits.length} checked</span>
+          <span>{reviewed}/{queue.hits.length} checked</span>
           {["sample", "audit", "estimate", "random", "unannotated"].includes(queue.mode) && (
-            <span className="mono">seed {queue.seed}</span>
+            <span>seed {queue.seed}</span>
           )}
         </span>
         {choices.map(([value, name]) => (
@@ -142,9 +142,9 @@ export function ReviewBar({
             )}
           </span>
           {queue.mode === "estimate" && (
-            <div className="meta-inline">
+            <div className="meta-inline tabular">
               <span>Uniform draw</span>
-              <span className="mono">
+              <span>
                 {n} of {queue.population} traces
               </span>
               <span>

@@ -429,7 +429,7 @@ export function AxialCodesView({
           marginBottom: 14,
         }}
       >
-        <span className="mono muted meta-row" style={{ fontSize: 12.5 }}>
+        <span className="tabular muted meta-row" style={{ fontSize: 13 }}>
           <strong style={{ color: "var(--ink-em)" }}>{activeCount} active axial codes</strong>
           <span>
             {uniqueTaggedTraces} / {totalTraces} traces tagged
@@ -568,10 +568,10 @@ export function AxialCodesView({
           </summary>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
             {progress.windows.slice(-6).map((w, i, arr) => (
-              <div key={i} className="meta-row" style={{ fontSize: 12.5 }}>
-                <span className="mono muted">Batch {progress.windows.length - arr.length + i}</span>
-                <span className="mono">{w.traces} traces</span>
-                <span className="mono">{w.new_labels.length} new</span>
+              <div key={i} className="meta-row tabular" style={{ fontSize: 12.5 }}>
+                <span className="muted">Batch {progress.windows.length - arr.length + i}</span>
+                <span>{w.traces} traces</span>
+                <span>{w.new_labels.length} new</span>
                 {w.new_labels.length > 0 && <span className="muted">{w.new_labels.join(", ")}</span>}
               </div>
             ))}
@@ -778,11 +778,13 @@ export function AxialCodesView({
                       Accept
                     </button>
                   ) : (
-                    <span className="chip active chip-static">active</span>
+                    <span className="muted" style={{ fontSize: 12.5 }}>
+                      Active
+                    </span>
                   )}
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                  <button className="btn btn-sm btn-ghost mono" onClick={() => onJumpToAxialFilter(item.slug)}>
+                  <button className="btn btn-sm btn-ghost tabular" onClick={() => onJumpToAxialFilter(item.slug)}>
                     {item.trace_count} &rarr;
                   </button>
                 </td>
@@ -811,7 +813,7 @@ export function AxialCodesView({
             >
               Breakdown by Axial Code, Model &amp; Turn Count
             </h3>
-            <div style={{ display: "flex", gap: 14, fontSize: 12 }} className="mono">
+            <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <span
                   style={{

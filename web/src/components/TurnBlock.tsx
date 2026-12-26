@@ -84,18 +84,18 @@ export const TurnBlock = memo(function TurnBlock({
         <span className={`role-pill ${isUser ? "role-pill-user" : "role-pill-agent"}`}>
           {isUser ? "User" : onlyTools ? "Agent tool" : "Agent"}
         </span>
-        <span className="mono turn-num">Turn {turn.turn}</span>
+        <span className="tabular turn-num">Turn {turn.turn}</span>
         {showInlineEvidenceTag && turn.is_evidence && turn.evidence_label && (
           <span className="chip chip-plum chip-static">{turn.evidence_label}</span>
         )}
         {hasProse && (
           <button
-            className="btn-ghost mono"
+            className="btn-ghost"
             style={{
               marginLeft: "auto",
               border: 0,
               padding: "1px 4px",
-              fontSize: 10.5,
+              fontSize: 11.5,
               color: "var(--ink-soft)",
               cursor: "pointer",
             }}
@@ -111,8 +111,8 @@ export const TurnBlock = memo(function TurnBlock({
           return (
             <details key={sp.span_id} style={{ marginBottom: 8 }}>
               <summary
-                className="mono"
-                style={{ fontSize: 11.5, color: "var(--ink-soft)", cursor: "pointer" }}
+                className="tabular"
+                style={{ fontSize: 12, color: "var(--ink-soft)", cursor: "pointer" }}
               >
                 System policy ({sp.name || "system"}, {sp.content.length.toLocaleString()} chars)
               </summary>

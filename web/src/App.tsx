@@ -743,7 +743,7 @@ export default function App() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <strong className="mono" style={{ fontSize: 12, color: "var(--ink-em)" }}>
+            <strong style={{ fontSize: 12.5, color: "var(--ink-em)" }}>
               {activeRun.status === "running"
                 ? `Quail ${activeRun.run_type.replaceAll("_", " ")} running`
                 : activeRun.status === "succeeded"
@@ -752,7 +752,7 @@ export default function App() {
                     ? `Quail ${activeRun.run_type.replaceAll("_", " ")} stopped`
                     : `Quail ${activeRun.run_type.replaceAll("_", " ")} failed`}
             </strong>
-            <span className="mono muted meta-inline" style={{ fontSize: 12 }}>
+            <span className="tabular muted meta-inline" style={{ fontSize: 12 }}>
               <span>
                 {activeRun.completed_rows} / {activeRun.total_rows} traces (
                 {activeRun.total_rows > 0
@@ -763,12 +763,12 @@ export default function App() {
               {activeRun.status === "running" && activeRun.phase && <span>{activeRun.phase}</span>}
             </span>
             {activeRun.metrics?.wall_s !== undefined && (
-              <span className="mono muted" style={{ fontSize: 11.5 }}>
+              <span className="tabular muted" style={{ fontSize: 12 }}>
                 {activeRun.metrics.wall_s.toFixed(1)}s
               </span>
             )}
             {activeRun.metrics?.fresh_tokens !== undefined && (
-              <span className="mono muted meta-inline" style={{ fontSize: 11.5 }}>
+              <span className="tabular muted meta-inline" style={{ fontSize: 12 }}>
                 <span>{activeRun.metrics.fresh_tokens.toLocaleString()} fresh tok</span>
                 {activeRun.metrics.cached_tokens ? (
                   <span>{activeRun.metrics.cached_tokens.toLocaleString()} KV cached</span>
@@ -776,7 +776,7 @@ export default function App() {
               </span>
             )}
             {activeRun.metrics?.usd_per_query !== undefined && (
-              <span className="mono muted" style={{ fontSize: 11.5 }}>
+              <span className="tabular muted" style={{ fontSize: 12 }}>
                 ${activeRun.metrics.usd_per_query.toFixed(4)}
               </span>
             )}

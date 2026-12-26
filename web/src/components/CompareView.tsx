@@ -97,9 +97,9 @@ export function CompareView({
         title="Alignment compares roles, tool calls, and exit codes. A difference alone does not establish a mistake."
       >
         <div
-          className="mono meta-inline"
+          className="meta-inline"
           style={{
-            fontSize: 12,
+            fontSize: 12.5,
             fontWeight: 600,
             color: "var(--teal)",
             marginBottom: data.semantic_divergence || error ? 4 : 0,
@@ -115,7 +115,7 @@ export function CompareView({
           ) : divTurn ? (
             <>
               <span>First structural difference</span>
-              <span>T{divTurn}</span>
+              <span className="mono">T{divTurn}</span>
             </>
           ) : (
             <span>No structural difference detected</span>
@@ -143,11 +143,11 @@ export function CompareView({
                   flexWrap: "wrap",
                 }}
               >
-                <span className="mono meta-inline" style={{ fontWeight: 600, color: "var(--ink-em)" }}>
+                <span className="meta-inline" style={{ fontWeight: 600, color: "var(--ink-em)" }}>
                   <span className="soft" style={{ fontWeight: 500 }}>
                     {idx === 0 ? "Left" : "Right"}
                   </span>
-                  <span>{tr.trace_id}</span>
+                  <span className="mono">{tr.trace_id}</span>
                   <span className="muted" style={{ fontWeight: 400 }}>
                     {tr.model}
                   </span>
@@ -156,7 +156,7 @@ export function CompareView({
                   {tr.outcome || "unknown"}
                 </span>
               </div>
-              <div className="mono muted meta-row" style={{ fontSize: 11.5, marginTop: 4, minWidth: 0 }}>
+              <div className="tabular muted meta-row" style={{ fontSize: 12, marginTop: 4, minWidth: 0 }}>
                 <TaskId taskId={tr.task_id} variant="text" />
                 <span>{(tr.duration_ms / 1000).toFixed(1)} s</span>
                 <span>{tr.turn_count} turns</span>

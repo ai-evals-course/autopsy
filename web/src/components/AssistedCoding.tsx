@@ -21,6 +21,7 @@ export function AssistedCoding({
   const [selected, select] = useState<string[]>([]);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.assisted>>>();
   const [showPrompt, setShowPrompt] = useState(false);
+  const [showAllExamples, setShowAllExamples] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [expanded, expand] = useState(false);
@@ -133,7 +134,7 @@ export function AssistedCoding({
                 Select up to 12 examples ({selected.length} selected)
               </div>
               <div className="examples">
-                {round.options.map((e) => (
+                {(showAllExamples ? round.options : round.options.slice(0, 8)).map((e) => (
                   <label key={e.id} className="meta-inline" style={{ padding: "6px 0" }}>
                     <input
                       type="checkbox"
@@ -159,6 +160,17 @@ export function AssistedCoding({
                   </label>
                 ))}
               </div>
+              {!showAllExamples && round.options.length > 8 && (
+                <div>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => setShowAllExamples(true)}
+                  >
+                    Show more ({round.options.length - 8} more)
+                  </button>
+                </div>
+              )}
               {!round.options.some((e) => e.label !== "no_issue" && selected.includes(e.id)) ? (
                 <span className="muted">Include at least one note linked to an active axial code.</span>
               ) : (
@@ -182,7 +194,7 @@ export function AssistedCoding({
               {preview && (
                 <div className="assisted-estimate">
                   <div className="actions">
-                    <span className="meta-row">
+                    <span className="meta-row tabular">
                       <strong>
                         {preview.total_rows} traces, {preview.windows} windows
                       </strong>
@@ -195,16 +207,12 @@ export function AssistedCoding({
                     </span>
                   </div>
                   <div
-                    className="mono"
-                    style={{ fontSize: 12.5, color: "var(--ink-strong)" }}
+                    className="tabular"
+                    style={{ fontSize: 13, color: "var(--ink-strong)" }}
                     title={`${costPreview(preview)} Includes the prompt per window.`}
                   >
                     Rough input estimate: {preview.estimated_tokens.toLocaleString()} tokens (~$
                     {preview.estimated_usd.toFixed(5)} compute)
-                  </div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    Assumes 125k tokens/s at $3.10/h, including the prompt per window. Excludes startup, output, and
-                    repeated calls.
                   </div>
                   <div className="actions" style={{ marginTop: 2 }}>
                     {preview.backend === "unconfigured" ? (
