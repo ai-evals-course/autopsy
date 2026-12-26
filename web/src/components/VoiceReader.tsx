@@ -3,6 +3,7 @@ import type { TraceDetail } from "../types";
 import { useVoiceAudio, type Speaker } from "./useVoiceAudio";
 import {
   clusters,
+  compactRows,
   eventsFor,
   formatSpanDuration,
   groupText,
@@ -17,9 +18,11 @@ import {
   shortSeconds,
   uncoveredRegions,
   waveform,
+  waveformSlice,
   y,
   type AudioGap,
-  type Lane,
+  type CompactItem,
+  type CompactRow,
   type VoiceEvent,
 } from "./voiceTimeline";
 import "./voice.css";
@@ -32,18 +35,11 @@ type Props = {
   onDelete: (id: string) => Promise<void>;
 };
 
-const ZOOM_LEVELS = [
-  { id: "dense", label: "Dense", scale: 16 },
-  { id: "compact", label: "Compact", scale: 28 },
-  { id: "detailed", label: "Detailed", scale: 56 },
-] as const;
+type ViewMode = "compact" | "timeline";
+const TIMELINE_SCALE = 24;
 
-type ZoomId = (typeof ZOOM_LEVELS)[number]["id"];
-
-function readInitialScale(): number {
-  const param = new URLSearchParams(window.location.search).get("density");
-  const match = ZOOM_LEVELS.find((z) => z.id === param);
-  return match ? match.scale : 28;
+function readInitialView(): ViewMode {
+  return new URLSearchParams(window.location.search).get("view") === "timeline" ? "timeline" : "compact";
 }
 
 function PlayIcon() {
@@ -108,7 +104,7 @@ const OverviewTracks = memo(function OverviewTracks({
       <div className="vr-ov-labels">
         <span className="caller">Caller</span>
         <span className="model">Voice model</span>
-        {bgEvents.length > 0 && <span className="background">Background</span>}
+        {bgEvents.length > 0 && <span className="background">Tools</span>}
       </div>
       <div
         className="vr-ov-tracks"
@@ -183,6 +179,47 @@ const OverviewTracks = memo(function OverviewTracks({
         </div>
       </div>
     </div>
+  );
+});
+
+/** Narrow vertical waveform strip for a single utterance or gap in Compact view. */
+const MiniWave = memo(function MiniWave({
+  buffer,
+  startMs,
+  endMs,
+  isGap,
+  onClick,
+}: {
+  buffer?: AudioBuffer;
+  startMs: number;
+  endMs: number;
+  isGap?: boolean;
+  onClick: () => void;
+}) {
+  const rows = 36;
+  const halfWidth = 8;
+  const viewW = (halfWidth + 1) * 2;
+  const path = useMemo(
+    () => (buffer ? waveformSlice(buffer, startMs, endMs, rows, halfWidth, isGap) : ""),
+    [buffer, startMs, endMs, isGap],
+  );
+  if (!buffer) return null;
+  return (
+    <button
+      type="button"
+      className={`vr-mini-wave ${isGap ? "is-gap" : ""}`}
+      title="Listen to this segment"
+      aria-label="Listen to segment"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <svg width="100%" height="100%" viewBox={`0 0 ${viewW} ${rows}`} preserveAspectRatio="none" aria-hidden="true">
+        <line x1={halfWidth + 1} y1="0" x2={halfWidth + 1} y2={rows} stroke="var(--border)" strokeWidth="0.6" />
+        {path && <path d={path} stroke={isGap ? "var(--warn)" : "currentColor"} strokeWidth="1" />}
+      </svg>
+    </button>
   );
 });
 
@@ -266,7 +303,7 @@ type LaneItem =
   | { kind: "gap"; key: string; rawTop: number; top: number; gap: AudioGap };
 
 const EventLane = memo(function EventLane({
-  lane,
+  speaker,
   events,
   gaps,
   buffer,
@@ -276,7 +313,7 @@ const EventLane = memo(function EventLane({
   onListen,
   onPlayGap,
 }: {
-  lane: Lane;
+  speaker: Speaker;
   events: VoiceEvent[];
   gaps: AudioGap[];
   buffer?: AudioBuffer;
@@ -286,16 +323,14 @@ const EventLane = memo(function EventLane({
   onListen: (ms: number, lane: Speaker) => void;
   onPlayGap: (gap: AudioGap) => void;
 }) {
-  // Combine clustered event cards and untranscribed-audio callouts with gentle anti-overlap placement
   const placed = useMemo(() => {
     const groups = clusters(events, scale);
-    const charsPerLine = lane === "background" ? 18 : 34;
     const items: Array<
       | { kind: "group"; key: string; rawTop: number; estH: number; group: VoiceEvent[] }
       | { kind: "gap"; key: string; rawTop: number; estH: number; gap: AudioGap }
     > = groups.map((g) => {
       const text = groupText(g);
-      const lines = text ? Math.min(3, Math.ceil(text.length / charsPerLine)) : 0;
+      const lines = text ? Math.min(3, Math.ceil(text.length / 44)) : 0;
       const estH = 26 + lines * 19;
       return { kind: "group", key: g[0].id, rawTop: y(g[0].start_ms, scale), estH, group: g };
     });
@@ -323,25 +358,25 @@ const EventLane = memo(function EventLane({
       }
     }
     return out;
-  }, [events, gaps, scale, lane]);
+  }, [events, gaps, scale]);
 
   return (
-    <div className={"vr-lane " + lane}>
-      {lane !== "background" && buffer && (
+    <div className={"vr-lane " + speaker}>
+      {buffer && (
         <Wave
-          speaker={lane}
+          speaker={speaker}
           buffer={buffer}
           events={events}
           gaps={gaps}
           scale={scale}
-          onListen={(ms) => onListen(ms, lane)}
+          onListen={(ms) => onListen(ms, speaker)}
         />
       )}
       <div className="vr-labels">
         {events.map((e) => (
           <i
             key={e.id}
-            className="vr-tick"
+            className={"vr-tick " + e.lane}
             style={{ top: y(e.start_ms, scale), height: Math.max(2, y(e.end_ms - e.start_ms, scale)) }}
           />
         ))}
@@ -355,7 +390,7 @@ const EventLane = memo(function EventLane({
         {placed.map((item) =>
           item.kind === "group" ? (
             <button
-              className="vr-event"
+              className={"vr-event " + item.group[0].lane}
               key={item.key}
               style={{ top: item.top }}
               title={`${shortEventType(item.group[0].type)} (${seconds(item.group[0].start_ms)})`}
@@ -383,18 +418,114 @@ const EventLane = memo(function EventLane({
   );
 });
 
+const CompactDuplexList = memo(function CompactDuplexList({
+  rows,
+  buffers,
+  selected,
+  position,
+  playing,
+  onSelect,
+  onListenSlice,
+  onPlayGap,
+}: {
+  rows: CompactRow[];
+  buffers: Partial<Record<Speaker, AudioBuffer>>;
+  selected?: VoiceEvent;
+  position: number;
+  playing: boolean;
+  onSelect: (e: VoiceEvent) => void;
+  onListenSlice: (startMs: number, endMs: number, speaker: Speaker) => void;
+  onPlayGap: (gap: AudioGap) => void;
+}) {
+  function renderItem(item: CompactItem) {
+    if (item.kind === "gap") {
+      return (
+        <div key={item.key} className="vr-c-item vr-c-gap-wrap">
+          <MiniWave
+            buffer={buffers[item.side]}
+            startMs={item.start_ms}
+            endMs={item.end_ms}
+            isGap
+            onClick={() => onPlayGap(item.gap)}
+          />
+          <button
+            type="button"
+            className="vr-c-gap"
+            title={`Audible ${labels[item.gap.lane].toLowerCase()} waveform with no transcript (${seconds(item.gap.start_ms)}–${seconds(item.gap.end_ms)}). Click to listen.`}
+            onClick={() => onPlayGap(item.gap)}
+          >
+            <PlayIcon />
+            <span>No transcript</span>
+            <span className="tabular vr-gap-time">{formatSpanDuration(item.end_ms - item.start_ms)}</span>
+            <span className="tabular vr-c-gap-at">{seconds(item.start_ms)}</span>
+          </button>
+        </div>
+      );
+    }
+
+    const isSelected = !!selected && item.group.includes(selected);
+    const isActive = playing && position >= item.start_ms && position <= Math.max(item.end_ms, item.start_ms + 300);
+    return (
+      <div key={item.key} className={`vr-c-item ${item.lane}`}>
+        {item.lane !== "background" && (
+          <MiniWave
+            buffer={buffers[item.side]}
+            startMs={item.start_ms}
+            endMs={item.end_ms}
+            onClick={() => onListenSlice(item.start_ms, item.end_ms, item.side)}
+          />
+        )}
+        <button
+          type="button"
+          className={`vr-c-card ${item.lane} ${isActive ? "is-playing" : ""}`}
+          aria-pressed={isSelected}
+          onClick={() => onSelect(item.group[0])}
+        >
+          <GroupLabel group={item.group} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="vr-compact-list">
+      {rows.map((row) => {
+        const isRowActive = playing && position >= row.start_ms && position <= Math.max(row.end_ms, row.start_ms + 300);
+        return (
+          <div key={row.key} data-start-ms={row.start_ms} data-end-ms={row.end_ms}>
+            {row.silenceBeforeMs >= 2000 && (
+              <div className="vr-silence tabular">
+                <span>{formatSpanDuration(row.silenceBeforeMs)} pause</span>
+              </div>
+            )}
+            <div className={`vr-c-row ${isRowActive ? "is-active" : ""}`}>
+              <div className="vr-c-time tabular">{shortSeconds(row.start_ms)}</div>
+              <div className="vr-c-cell caller">{row.caller.map(renderItem)}</div>
+              <div className="vr-c-cell model">{row.model.map(renderItem)}</div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: Props) {
   const tracks = (detail.metadata?.voice_tracks ?? []) as Speaker[];
   const events = useMemo(() => eventsFor(detail), [detail]);
   const columns = useMemo(() => lanes.map((lane) => events.filter((e) => e.lane === lane)), [events]);
-  const [scale, setScale] = useState<number>(readInitialScale);
+  const modelAndBgEvents = useMemo(
+    () => [...columns[1], ...columns[2]].sort((a, b) => a.start_ms - b.start_ms),
+    [columns],
+  );
+  const [viewMode, setViewMode] = useState<ViewMode>(readInitialView);
   const [turn, setTurn] = useState(initialTurn ?? events[0]?.turn);
   const [follow, setFollow] = useState(true);
   const [draft, setDraft] = useState("");
   const [anchor, setAnchor] = useState<{ ms: number; turn: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [viewRange, setViewRange] = useState<[number, number]>([0, 20000]);
+  const [viewRange, setViewRange] = useState<[number, number]>([0, 30000]);
   const [expandedLists, setExpandedLists] = useState<Record<string, boolean>>({});
   const [showAllNotes, setShowAllNotes] = useState(false);
   const timeline = useRef<HTMLDivElement>(null);
@@ -420,18 +551,25 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
     [gapsBySpeaker],
   );
 
-  const selected = events.find((e) => e.turn === turn);
-  const group = useMemo(
-    () =>
-      selected ? clusters(columns[lanes.indexOf(selected.lane)], scale).find((g) => g.includes(selected)) ?? [] : [],
-    [selected, columns, scale],
+  const rows = useMemo(
+    () => compactRows(columns, gapsBySpeaker, TIMELINE_SCALE),
+    [columns, gapsBySpeaker],
   );
+
+  const selected = events.find((e) => e.turn === turn);
+  const group = useMemo(() => {
+    if (!selected) return [];
+    const laneEvents = columns[lanes.indexOf(selected.lane)];
+    return clusters(laneEvents, TIMELINE_SCALE).find((g) => g.includes(selected)) ?? [];
+  }, [selected, columns]);
   const links = useMemo(() => (selected ? events.filter((e) => related(selected, e)) : []), [events, selected]);
 
   const fragments = useMemo(() => group.filter(isDelta), [group]);
-  // Only list "Events at this point" when there are distinct non-delta events beyond a single stitched phrase
   const distinctGroupEvents = useMemo(
-    () => (group.length > 1 && fragments.length < group.length ? group.filter((e) => !isDelta(e) || e === fragments[0]) : []),
+    () =>
+      group.length > 1 && fragments.length < group.length
+        ? group.filter((e) => !isDelta(e) || e === fragments[0])
+        : [],
     [group, fragments],
   );
   const lists: [string, VoiceEvent[]][] = [
@@ -442,24 +580,55 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   const updateViewRange = useCallback(() => {
     const el = timeline.current;
     if (!el) return;
-    const startMs = (el.scrollTop / scale) * 1000;
-    const endMs = ((el.scrollTop + el.clientHeight) / scale) * 1000;
-    setViewRange([startMs, Math.min(duration, endMs)]);
-  }, [scale, duration]);
+    if (viewMode === "timeline") {
+      const startMs = (el.scrollTop / TIMELINE_SCALE) * 1000;
+      const endMs = ((el.scrollTop + el.clientHeight) / TIMELINE_SCALE) * 1000;
+      setViewRange([startMs, Math.min(duration, endMs)]);
+      return;
+    }
+    const children = el.querySelectorAll<HTMLElement>("[data-start-ms]");
+    const top = el.scrollTop;
+    const bottom = top + el.clientHeight;
+    let firstMs: number | null = null;
+    let lastMs = 0;
+    for (const node of children) {
+      const nTop = node.offsetTop;
+      const nBottom = nTop + node.offsetHeight;
+      if (nBottom >= top && nTop <= bottom) {
+        const s = Number(node.dataset.startMs || 0);
+        const e = Number(node.dataset.endMs || s);
+        if (firstMs === null) firstMs = s;
+        lastMs = Math.max(lastMs, e);
+      }
+    }
+    if (firstMs !== null) {
+      setViewRange([firstMs, Math.min(duration, Math.max(lastMs, firstMs + 1000))]);
+    }
+  }, [viewMode, duration]);
 
   const reveal = useCallback(
     (ms: number) => {
       const el = timeline.current;
       if (!el) return;
-      el.scrollTop = Math.max(0, y(ms, scale) - el.clientHeight * 0.28);
-      updateViewRange();
+      if (viewMode === "timeline") {
+        el.scrollTop = Math.max(0, y(ms, TIMELINE_SCALE) - el.clientHeight * 0.28);
+        updateViewRange();
+        return;
+      }
+      const nodes = [...el.querySelectorAll<HTMLElement>("[data-start-ms]")];
+      const match =
+        nodes.find((n) => Number(n.dataset.endMs || 0) >= ms) ?? nodes.at(-1);
+      if (match) {
+        el.scrollTop = Math.max(0, match.offsetTop - el.clientHeight * 0.25);
+        updateViewRange();
+      }
     },
-    [scale, updateViewRange],
+    [viewMode, updateViewRange],
   );
 
   useEffect(() => {
     updateViewRange();
-  }, [updateViewRange]);
+  }, [updateViewRange, rows.length]);
 
   useEffect(() => {
     const event = events.find((e) => e.turn === initialTurn);
@@ -473,9 +642,20 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   useEffect(() => {
     const el = timeline.current;
     if (!playing || !follow || !el) return;
-    const top = y(position, scale) - el.scrollTop;
-    if (top < 0 || top > el.clientHeight * 0.82) reveal(position);
-  }, [position, playing, follow, scale, reveal]);
+    if (viewMode === "timeline") {
+      const top = y(position, TIMELINE_SCALE) - el.scrollTop;
+      if (top < 0 || top > el.clientHeight * 0.82) reveal(position);
+    } else {
+      const nodes = [...el.querySelectorAll<HTMLElement>("[data-start-ms]")];
+      const match = nodes.find(
+        (n) => position >= Number(n.dataset.startMs || 0) && position <= Number(n.dataset.endMs || 0) + 400,
+      );
+      if (match) {
+        const rel = match.offsetTop - el.scrollTop;
+        if (rel < 0 || rel > el.clientHeight * 0.8) reveal(position);
+      }
+    }
+  }, [position, playing, follow, viewMode, reveal]);
 
   const select = useCallback(
     (event: VoiceEvent, scroll = false) => {
@@ -495,20 +675,29 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
     [seek, duration],
   );
 
+  const listenSlice = useCallback(
+    (startMs: number, endMs: number, lane: Speaker) => {
+      seek(startMs, true, Math.min(duration, Math.max(endMs + 200, startMs + 1200)), lane);
+    },
+    [seek, duration],
+  );
+
   const playGap = useCallback(
     (gap: AudioGap) => {
       seek(gap.start_ms, true, Math.min(duration, gap.end_ms + 300), gap.lane);
       reveal(gap.start_ms);
       setAnchor({ ms: gap.start_ms, turn: 0 });
+      noteBox.current?.focus();
     },
     [seek, duration, reveal],
   );
 
-  function setDensity(id: ZoomId, nextScale: number) {
-    setScale(nextScale);
+  function switchView(next: ViewMode) {
+    setViewMode(next);
     const params = new URLSearchParams(window.location.search);
-    if (id === "compact") params.delete("density");
-    else params.set("density", id);
+    if (next === "compact") params.delete("view");
+    else params.set("view", next);
+    params.delete("density");
     const qs = params.toString();
     window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
     requestAnimationFrame(() => reveal(position));
@@ -528,10 +717,13 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   }
 
   async function save() {
-    if (saving || !draft.trim() || !anchor) return;
+    const targetMs = anchor?.ms ?? position;
+    const active = (ev: VoiceEvent) => targetMs >= ev.start_ms && targetMs <= ev.end_ms;
+    const targetTurn = anchor?.turn ?? (selected && active(selected) ? selected.turn : events.find(active)?.turn ?? 0);
+    if (saving || !draft.trim()) return;
     setSaving(true);
     try {
-      await onSave("[" + (anchor.ms / 1000).toFixed(3) + " s] " + draft.trim(), anchor.turn);
+      await onSave("[" + (targetMs / 1000).toFixed(3) + " s] " + draft.trim(), targetTurn);
       setDraft("");
       setAnchor(null);
       setError("");
@@ -542,10 +734,8 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
     }
   }
 
-  const height = Math.max(240, y(duration, scale) + 96);
-  const tickStep = scale <= 18 ? 5 : scale <= 32 ? 2 : 1;
-  const hasBg = columns[2].length > 0;
-  const visibleLanes = hasBg ? lanes : (["caller", "model"] as const);
+  const height = Math.max(240, y(duration, TIMELINE_SCALE) + 96);
+  const tickStep = 5;
   const phraseText = fragments.length > 1 ? groupText(fragments) : "";
   const selectedText = phraseText || selected?.text || "";
   const selectedEndMs =
@@ -586,17 +776,13 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
         </div>
 
         <div className="vr-ctrl-group">
-          <div className="vr-zoom" role="group" aria-label="Timeline density">
-            {ZOOM_LEVELS.map((z) => (
-              <button
-                key={z.id}
-                type="button"
-                aria-pressed={scale === z.scale}
-                onClick={() => setDensity(z.id, z.scale)}
-              >
-                {z.label}
-              </button>
-            ))}
+          <div className="vr-zoom" role="group" aria-label="Layout mode">
+            <button type="button" aria-pressed={viewMode === "compact"} onClick={() => switchView("compact")}>
+              Compact
+            </button>
+            <button type="button" aria-pressed={viewMode === "timeline"} onClick={() => switchView("timeline")}>
+              Timeline
+            </button>
           </div>
           <label className="vr-follow">
             <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
@@ -641,14 +827,16 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
 
         <div className="vr-body">
           <div className="vr-scroll">
-            <div className={`vr-head vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}>
+            <div className="vr-head vr-grid-2">
               <div className="vr-head-time">Time</div>
-              {visibleLanes.map((l) => (
-                <div key={l} className={l}>
-                  <span>{labels[l]}</span>
-                  {l !== "background" && !tracks.includes(l) && <small className="vr-no-rec">No recording</small>}
-                </div>
-              ))}
+              <div className="caller">
+                <span>Caller</span>
+                {!tracks.includes("caller") && <small className="vr-no-rec">No recording</small>}
+              </div>
+              <div className="model">
+                <span>Voice model</span>
+                {!tracks.includes("model") && <small className="vr-no-rec">No recording</small>}
+              </div>
             </div>
             <div
               ref={timeline}
@@ -657,40 +845,134 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
               aria-label="Voice timeline"
               onScroll={updateViewRange}
             >
-              <div
-                className={`vr-grid ${hasBg ? "" : "vr-grid-no-bg"}`}
-                style={{ height, backgroundSize: `100% ${tickStep * scale}px` }}
-              >
-                <div className="vr-ruler tabular">
-                  {Array.from({ length: Math.floor(duration / 1000 / tickStep) + 1 }, (_, i) => (
-                    <button
-                      key={i}
-                      style={{ top: i * tickStep * scale }}
-                      onClick={() => seek(i * tickStep * 1000, playing)}
-                    >
-                      {shortSeconds(i * tickStep * 1000)}
-                    </button>
-                  ))}
-                </div>
-                {visibleLanes.map((lane, i) => (
+              {viewMode === "compact" ? (
+                <CompactDuplexList
+                  rows={rows}
+                  buffers={audio.buffers}
+                  selected={selected}
+                  position={position}
+                  playing={playing}
+                  onSelect={select}
+                  onListenSlice={listenSlice}
+                  onPlayGap={playGap}
+                />
+              ) : (
+                <div
+                  className="vr-grid-2 vr-timeline-canvas"
+                  style={{ height, backgroundSize: `100% ${tickStep * TIMELINE_SCALE}px` }}
+                >
+                  <div className="vr-ruler tabular">
+                    {Array.from({ length: Math.floor(duration / 1000 / tickStep) + 1 }, (_, i) => (
+                      <button
+                        key={i}
+                        style={{ top: i * tickStep * TIMELINE_SCALE }}
+                        onClick={() => seek(i * tickStep * 1000, playing)}
+                      >
+                        {shortSeconds(i * tickStep * 1000)}
+                      </button>
+                    ))}
+                  </div>
                   <EventLane
-                    key={lane}
-                    lane={lane}
-                    events={columns[i]}
-                    gaps={lane !== "background" ? gapsBySpeaker[lane] : []}
-                    buffer={lane !== "background" ? audio.buffers[lane] : undefined}
-                    scale={scale}
+                    speaker="caller"
+                    events={columns[0]}
+                    gaps={gapsBySpeaker.caller}
+                    buffer={audio.buffers.caller}
+                    scale={TIMELINE_SCALE}
                     selected={selected}
                     onSelect={select}
                     onListen={listen}
                     onPlayGap={playGap}
                   />
-                ))}
-                <div className="vr-cursor" style={{ top: y(position, scale) }} />
-              </div>
+                  <EventLane
+                    speaker="model"
+                    events={modelAndBgEvents}
+                    gaps={gapsBySpeaker.model}
+                    buffer={audio.buffers.model}
+                    scale={TIMELINE_SCALE}
+                    selected={selected}
+                    onSelect={select}
+                    onListen={listen}
+                    onPlayGap={playGap}
+                  />
+                  <div className="vr-cursor" style={{ top: y(position, TIMELINE_SCALE) }} />
+                </div>
+              )}
             </div>
           </div>
+
           <aside>
+            <div className="vr-notes">
+              <div className="vr-notes-head">
+                <h4>
+                  Note at <span className="tabular">{seconds(anchor?.ms ?? position)}</span>
+                </h4>
+                <button className="btn btn-sm" disabled={saving || !draft.trim()} onClick={save}>
+                  Save note
+                </button>
+              </div>
+              <textarea
+                ref={noteBox}
+                rows={3}
+                aria-label="Voice note"
+                placeholder="Write a note on what you hear…"
+                value={draft}
+                disabled={saving}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void save();
+                }}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDraft(value);
+                  const active = (ev: VoiceEvent) => position >= ev.start_ms && position <= ev.end_ms;
+                  const event = selected && active(selected) ? selected : events.find(active);
+                  setAnchor(value ? anchor ?? { ms: position, turn: event?.turn ?? 0 } : null);
+                }}
+              />
+              {error && (
+                <div role="alert" style={{ color: "var(--crimson)", marginTop: 4 }}>
+                  {error}
+                </div>
+              )}
+              {visibleAnnotations.length > 0 && (
+                <div className="vr-notes-list">
+                  {visibleAnnotations.map((a) => {
+                    const match = /^\[(\d+\.\d+) s\]/.exec(a.note_text);
+                    const ms = match ? Number(match[1]) * 1000 : events.find((e) => e.turn === a.turn_number)?.start_ms;
+                    return (
+                      <div className="vr-note" key={a.annotation_id}>
+                        <button
+                          className="vr-link"
+                          disabled={ms == null}
+                          onClick={() => {
+                            if (ms != null) {
+                              seek(ms, false);
+                              reveal(ms);
+                              setTurn(a.turn_number);
+                            }
+                          }}
+                        >
+                          {a.note_text}
+                        </button>
+                        <button className="nb-note-del vr-note-del" onClick={() => onDelete(a.annotation_id)}>
+                          Delete
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {!showAllNotes && detail.annotations.length > 6 && (
+                    <button
+                      type="button"
+                      className="text-action"
+                      style={{ marginTop: 4 }}
+                      onClick={() => setShowAllNotes(true)}
+                    >
+                      Show more ({detail.annotations.length - 6} more)
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="vr-inspector" ref={inspector}>
               {selected ? (
                 <>
@@ -754,69 +1036,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
                   })}
                 </>
               ) : (
-                <span className="muted">No event selected.</span>
-              )}
-            </div>
-            <div className="vr-notes">
-              <h4>
-                Note at <span className="tabular">{seconds(anchor?.ms ?? position)}</span>
-              </h4>
-              <textarea
-                ref={noteBox}
-                rows={2}
-                aria-label="Voice note"
-                placeholder="What did you hear?"
-                value={draft}
-                disabled={saving}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setDraft(value);
-                  const active = (ev: VoiceEvent) => position >= ev.start_ms && position <= ev.end_ms;
-                  const event = selected && active(selected) ? selected : events.find(active);
-                  setAnchor(value ? anchor ?? { ms: position, turn: event?.turn ?? 0 } : null);
-                }}
-              />
-              <button className="btn btn-sm" disabled={saving || !draft.trim()} onClick={save}>
-                Save note
-              </button>
-              {error && (
-                <div role="alert" style={{ color: "var(--crimson)", marginTop: 6 }}>
-                  {error}
-                </div>
-              )}
-              {visibleAnnotations.map((a) => {
-                const match = /^\[(\d+\.\d+) s\]/.exec(a.note_text);
-                const ms = match ? Number(match[1]) * 1000 : events.find((e) => e.turn === a.turn_number)?.start_ms;
-                return (
-                  <div className="vr-note" key={a.annotation_id}>
-                    <button
-                      className="vr-link"
-                      disabled={ms == null}
-                      onClick={() => {
-                        if (ms != null) {
-                          seek(ms, false);
-                          reveal(ms);
-                          setTurn(a.turn_number);
-                        }
-                      }}
-                    >
-                      {a.note_text}
-                    </button>
-                    <button className="nb-note-del vr-note-del" onClick={() => onDelete(a.annotation_id)}>
-                      Delete
-                    </button>
-                  </div>
-                );
-              })}
-              {!showAllNotes && detail.annotations.length > 6 && (
-                <button
-                  type="button"
-                  className="text-action"
-                  style={{ marginTop: 6 }}
-                  onClick={() => setShowAllNotes(true)}
-                >
-                  Show more ({detail.annotations.length - 6} more)
-                </button>
+                <span className="muted">Select a turn to inspect it.</span>
               )}
             </div>
           </aside>

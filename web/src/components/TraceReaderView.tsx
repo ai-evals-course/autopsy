@@ -124,6 +124,9 @@ export function TraceReaderView({
   const [notesLimit, setNotesLimit] = useState(12);
   const [promptSql, setPromptSql] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const [quickNote, setQuickNote] = useState("");
+  const [quickCode, setQuickCode] = useState("");
+  const [quickTurn, setQuickTurn] = useState<number>(initialFocusTurn ?? 0);
 
   const load = async () => {
     const id = ++generation.current;
@@ -143,6 +146,9 @@ export function TraceReaderView({
 
   useEffect(() => {
     setFocusTurn(initialFocusTurn ?? null);
+    setQuickNote("");
+    setQuickCode("");
+    setQuickTurn(initialFocusTurn ?? 0);
     window.scrollTo({ top: 0 });
     void load();
     void api.recordTraceView(dataset, traceId).catch(() => {});
@@ -308,6 +314,33 @@ export function TraceReaderView({
       }
       compose(null);
 
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveQuickNote = async () => {
+    if (!quickNote.trim() || saving) return;
+    setSaving(true);
+    try {
+      const saved = await api.addAnnotation(
+        dataset,
+        traceId,
+        quickNote.trim(),
+        quickTurn,
+        "",
+        quickCode.trim(),
+        false,
+        [],
+        [],
+        undefined,
+      );
+      setNewNotes((ids) => [...ids, saved.annotation_id]);
+      setQuickNote("");
+      setQuickCode("");
       await load();
     } catch (e) {
       setNotice(String(e));
@@ -868,35 +901,74 @@ export function TraceReaderView({
         </div>
       )}
 
-      {!voice && !hidden && unanchoredNotes.length > 0 && (
-        <div
-          style={{
-            marginBottom: 12,
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-        >
-          {unanchoredNotes.map((ann) => (
-            <div
-              key={ann.annotation_id}
-              className="nb-note-card"
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 10,
+      {!voice && (
+        <div className="trace-quick-note">
+          <div className="trace-quick-note-row">
+            <textarea
+              rows={2}
+              aria-label="Note on trace"
+              placeholder={quickTurn ? `Write a note on Turn ${quickTurn}…` : "Write a note on this trace…"}
+              value={quickNote}
+              disabled={saving}
+              onChange={(e) => setQuickNote(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  void handleSaveQuickNote();
+                }
               }}
-            >
-              <span>{ann.note_text}</span>
-              <button
-                className="nb-note-del"
-                style={{ opacity: 1 }}
-                onClick={() => handleDeleteNote(ann.annotation_id)}
+            />
+            <div className="trace-quick-note-actions">
+              <select
+                aria-label="Attach note to"
+                value={quickTurn}
+                onChange={(e) => setQuickTurn(Number(e.target.value))}
               >
-                Delete
+                <option value={0}>Whole trace</option>
+                {detail.turns.map((t) => (
+                  <option key={t.turn} value={t.turn}>
+                    Turn {t.turn}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Short code"
+                placeholder="Short code (optional)"
+                value={quickCode}
+                disabled={saving}
+                onChange={(e) => setQuickCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    void handleSaveQuickNote();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={saving || !quickNote.trim()}
+                onClick={() => void handleSaveQuickNote()}
+              >
+                {saving ? "Saving…" : "Save note"}
               </button>
             </div>
-          ))}
+          </div>
+          {!hidden && unanchoredNotes.length > 0 && (
+            <div className="trace-quick-note-list">
+              {unanchoredNotes.map((ann) => (
+                <div key={ann.annotation_id} className="trace-quick-note-item">
+                  <span>{ann.note_text}</span>
+                  {ann.suggested_code && <span className="mono muted">{ann.suggested_code}</span>}
+                  <button
+                    className="nb-note-del"
+                    style={{ opacity: 0.72 }}
+                    onClick={() => handleDeleteNote(ann.annotation_id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

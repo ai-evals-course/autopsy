@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   clusters,
+  compactRows,
   eventsFor,
   groupText,
   horizontalWaveform,
   related,
   uncoveredRegions,
   waveform,
+  waveformSlice,
 } from "../src/components/voiceTimeline.ts";
 
 const delta = (start_ms, text) => ({
@@ -88,4 +90,36 @@ test("link nested backend calls to delegations and results by ID, never proximit
   assert.ok(related(request, call));
   assert.ok(related(call, result));
   assert.ok(!related(other, call));
+});
+
+test("compactRows pairs simultaneous speech, folds background into model, and marks long pauses", () => {
+  const caller = [
+    { id: "c1", lane: "caller", turn: 2, type: "session.input_transcript.delta", event: { delta: "Hi there" }, start_ms: 5200, end_ms: 7000, text: "Hi there" },
+  ];
+  const model = [
+    { id: "m1", lane: "model", turn: 1, type: "session.output_transcript.delta", event: { delta: "Hello!" }, start_ms: 0, end_ms: 600, text: "Hello!" },
+    { id: "m2", lane: "model", turn: 3, type: "session.output_transcript.delta", event: { delta: "Sure" }, start_ms: 5400, end_ms: 6100, text: "Sure" },
+  ];
+  const bg = [
+    { id: "b1", lane: "background", turn: 4, type: "response.output_item.done", event: {}, start_ms: 10000, end_ms: 10500, text: "lookup_order" },
+  ];
+  const gaps = { caller: [], model: [{ lane: "model", start_ms: 6200, end_ms: 8000, peak: 0.6 }] };
+  const rows = compactRows([caller, model, bg], gaps, 24);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].model.length, 1);
+  assert.equal(rows[0].caller.length, 0);
+  // Row 1 pairs caller 5.2s with overlapping model 5.4s and model gap 6.2s
+  assert.ok(rows[1].silenceBeforeMs >= 4000);
+  assert.equal(rows[1].caller.length, 1);
+  assert.equal(rows[1].model.length, 2);
+  // Row 2 folds background tool call into model side
+  assert.equal(rows[2].model.length, 1);
+  assert.equal(rows[2].model[0].lane, "background");
+
+  // waveformSlice draws SVG path for the requested slice
+  const samples = new Float32Array(2000);
+  for (let i = 500; i < 1500; i++) samples[i] = 0.5;
+  const buf = { sampleRate: 1000, duration: 2, getChannelData: () => samples };
+  assert.ok(waveformSlice(buf, 500, 1500, 12).length > 0);
+  assert.equal(waveformSlice(buf, 0, 200, 12), "");
 });

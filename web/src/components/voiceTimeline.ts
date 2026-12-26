@@ -69,6 +69,35 @@ export interface AudioGap {
   peak: number;
 }
 
+export type CompactItem =
+  | {
+      kind: "group";
+      key: string;
+      side: Speaker;
+      lane: Lane;
+      start_ms: number;
+      end_ms: number;
+      group: VoiceEvent[];
+    }
+  | {
+      kind: "gap";
+      key: string;
+      side: Speaker;
+      lane: Speaker;
+      start_ms: number;
+      end_ms: number;
+      gap: AudioGap;
+    };
+
+export interface CompactRow {
+  key: string;
+  start_ms: number;
+  end_ms: number;
+  silenceBeforeMs: number;
+  caller: CompactItem[];
+  model: CompactItem[];
+}
+
 export function eventsFor(detail: TraceDetail): VoiceEvent[] {
   return detail.turns.flatMap((t) =>
     t.spans.map((span) => {
@@ -139,7 +168,7 @@ export function clusters(events: VoiceEvent[], scale = px) {
       previous &&
       previous.type === event.type &&
       previous.event.item_id === event.event.item_id &&
-      event.start_ms - previous.end_ms <= 450;
+      event.start_ms - previous.end_ms <= 1200;
     const sameInstant = last && y(event.start_ms - last[0].start_ms, scale) < collidePx;
     if (last && (continues || sameInstant)) last.push(event);
     else {
@@ -154,6 +183,86 @@ export function clusters(events: VoiceEvent[], scale = px) {
 export function groupText(group: VoiceEvent[]) {
   const deltas = group.filter(isDelta);
   return deltas.length ? deltas.map((e) => e.text).join("") : group.map((e) => e.text).filter(Boolean).join(" ");
+}
+
+/**
+ * Build chronological 2-column duplex rows (Caller | Voice model) with zero dead silence whitespace.
+ * Background/tool events are folded into the Voice model column.
+ * Overlapping items on opposite sides share a row so barge-ins are immediately visible.
+ */
+export function compactRows(
+  columns: VoiceEvent[][],
+  gaps: Record<Speaker, AudioGap[]>,
+  scale = 28,
+): CompactRow[] {
+  const items: CompactItem[] = [];
+
+  for (const [colIdx, lane] of lanes.entries()) {
+    const side: Speaker = lane === "caller" ? "caller" : "model";
+    for (const g of clusters(columns[colIdx], scale)) {
+      const start_ms = g[0].start_ms;
+      const end_ms = g.reduce((m, e) => Math.max(m, e.end_ms), start_ms);
+      items.push({
+        kind: "group",
+        key: g[0].id,
+        side,
+        lane,
+        start_ms,
+        end_ms,
+        group: g,
+      });
+    }
+  }
+
+  for (const speaker of ["caller", "model"] as const) {
+    for (const gap of gaps[speaker]) {
+      items.push({
+        kind: "gap",
+        key: `gap-${speaker}-${gap.start_ms}`,
+        side: speaker,
+        lane: speaker,
+        start_ms: gap.start_ms,
+        end_ms: gap.end_ms,
+        gap,
+      });
+    }
+  }
+
+  items.sort((a, b) => a.start_ms - b.start_ms || (a.side === "caller" ? -1 : 1));
+
+  const rows: CompactRow[] = [];
+  for (const item of items) {
+    const prev = rows.at(-1);
+    // Pair onto the previous row when this item overlaps in time with the opposite speaker
+    const overlapsOpposite =
+      prev &&
+      item.start_ms < prev.end_ms + 350 &&
+      ((item.side === "caller" && prev.model.length > 0) ||
+        (item.side === "model" && prev.caller.length > 0));
+    // Also stack closely consecutive items on the same side while the opposite side is still talking
+    const fitsActiveOverlap =
+      prev &&
+      prev.caller.length > 0 &&
+      prev.model.length > 0 &&
+      item.start_ms < prev.end_ms;
+
+    if (overlapsOpposite || fitsActiveOverlap) {
+      prev[item.side].push(item);
+      prev.end_ms = Math.max(prev.end_ms, item.end_ms);
+    } else {
+      const silenceBeforeMs = prev ? Math.max(0, item.start_ms - prev.end_ms) : 0;
+      rows.push({
+        key: item.key,
+        start_ms: item.start_ms,
+        end_ms: item.end_ms,
+        silenceBeforeMs,
+        caller: item.side === "caller" ? [item] : [],
+        model: item.side === "model" ? [item] : [],
+      });
+    }
+  }
+
+  return rows;
 }
 
 function transcriptCoverage(events: VoiceEvent[], buckets: number, bucketMs: number) {
@@ -185,6 +294,38 @@ export function waveform(buffer: AudioBuffer, events: VoiceEvent[], scale = px, 
     paths[!covered[row] && peak >= 0.04 ? 1 : 0] += "M" + (center - width) + " " + row + "h" + 2 * width;
   }
   return paths;
+}
+
+/** Vertical waveform SVG paths for a specific time slice [startMs, endMs] inside a compact row. */
+export function waveformSlice(
+  buffer: AudioBuffer,
+  startMs: number,
+  endMs: number,
+  rows = 36,
+  halfWidth = 9,
+  uncoveredOnly = false,
+): string {
+  const data = buffer.getChannelData(0);
+  const safeStart = Math.max(0, startMs);
+  const safeEnd = Math.max(safeStart + 100, endMs);
+  const stepMs = (safeEnd - safeStart) / rows;
+  const center = halfWidth + 1;
+  let path = "";
+  for (let row = 0; row < rows; row++) {
+    const s0 = Math.floor(((safeStart + row * stepMs) / 1000) * buffer.sampleRate);
+    const s1 = Math.min(data.length, Math.ceil(((safeStart + (row + 1) * stepMs) / 1000) * buffer.sampleRate));
+    if (s0 >= data.length || s1 <= s0) continue;
+    let peak = 0;
+    const stride = Math.max(1, Math.floor((s1 - s0) / 48));
+    for (let i = s0; i < s1; i += stride) {
+      const v = Math.abs(data[i]);
+      if (v > peak) peak = v;
+    }
+    if (peak < (uncoveredOnly ? 0.025 : 0.006)) continue;
+    const width = Math.min(halfWidth, Math.max(1, Math.round(halfWidth * Math.pow(peak, 0.65))));
+    path += `M${center - width} ${row}h${2 * width}`;
+  }
+  return path;
 }
 
 // Horizontal overview waveform across the full call duration for the top parallel tracks.
