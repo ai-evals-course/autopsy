@@ -124,3 +124,68 @@ def test_manual_voice_notes_do_not_trigger_inference(tmp_path: Path, monkeypatch
     saved = client.post(base + "/annotations", json=note).json()
     path = base + "/annotations/" + saved["annotation_id"]
     assert client.delete(path, params={"trigger_rerun": False}).is_success
+
+
+def test_tau2voice_sim_conversion_and_balanced_selection() -> None:
+    from autopsy.tau2voice import select_balanced_sims, tau2voice_sim_to_raw_trace
+
+    index = [
+        {"id": "p1", "task_id": "0", "reward": 1.0},
+        {"id": "f1", "task_id": "1", "reward": 0.0},
+        {"id": "p2", "task_id": "2", "reward": 1.0},
+        {"id": "f2", "task_id": "3", "reward": 0.0},
+    ]
+    picked = select_balanced_sims(index, 3)
+    assert [p["id"] for p in picked] == ["f1", "p1", "f2"]
+
+    sim = {
+        "id": "sim_abc",
+        "task_id": "7",
+        "duration": 1.2,
+        "termination_reason": "user_stop",
+        "reward_info": {"reward": 0.0},
+        "ticks": [
+            {
+                "tick_duration_seconds": 0.2,
+                "agent_chunk": {"content": "Hello!"},
+                "user_chunk": {"content": ""},
+            },
+            {
+                "tick_duration_seconds": 0.2,
+                "user_chunk": {"content": "Cancel "},
+            },
+            {
+                "tick_duration_seconds": 0.2,
+                "user_chunk": {"content": "my flight."},
+                "agent_tool_calls": [
+                    {"id": "c1", "name": "get_reservation", "arguments": {"id": "ABC123"}}
+                ],
+            },
+            {
+                "tick_duration_seconds": 0.2,
+                "agent_tool_results": [{"id": "c1", "content": '{"status":"ok"}'}],
+            },
+        ],
+    }
+    trace = tau2voice_sim_to_raw_trace(
+        sim,
+        domain="airline",
+        model_name="pine-realtime-1.0-preview",
+        repo_id="pine-ai/test",
+        task_purpose="Refuse disallowed cancellation",
+        has_audio=False,
+    )
+    assert trace.source_format == "voice"
+    assert trace.outcome == "fail"
+    assert trace.reward == 0.0
+    assert trace.task_id == "airline:[task_7]"
+    assert "Refuse disallowed cancellation" in trace.summary
+    assert [s.metadata["lane"] for s in trace.spans] == [
+        "model",
+        "caller",
+        "caller",
+        "background",
+        "background",
+    ]
+    assert trace.spans[3].kind == "tool_call"
+    assert trace.spans[4].kind == "tool_result"
