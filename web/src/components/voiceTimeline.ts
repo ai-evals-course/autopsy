@@ -164,13 +164,17 @@ export function clusters(events: VoiceEvent[], scale = px) {
   for (const event of events) {
     const last = groups.at(-1);
     const midWord = previous ? !/[\s.!?]$/.test(previous.text) : false;
+    const sameItem = previous && previous.event.item_id === event.event.item_id;
     const continues =
       isDelta(event) &&
       previous &&
       previous.type === event.type &&
-      previous.event.item_id === event.event.item_id &&
-      event.start_ms - previous.end_ms <= (midWord ? 1200 : 800);
-    const sameInstant = last && y(event.start_ms - last[0].start_ms, scale) < collidePx;
+      ((sameItem && event.start_ms - previous.end_ms <= (midWord ? 1200 : 800)) ||
+        (midWord && event.start_ms - previous.end_ms <= 500));
+    const sameInstant =
+      last &&
+      last[0].lane === event.lane &&
+      y(event.start_ms - last[0].start_ms, scale) < collidePx;
     if (last && (continues || sameInstant)) last.push(event);
     else {
       groups.push([event]);

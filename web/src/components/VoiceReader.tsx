@@ -36,7 +36,7 @@ type Props = {
 };
 
 type ViewMode = "compact" | "timeline";
-const TIMELINE_SCALE = 24;
+const TIMELINE_SCALE = 10;
 
 function readInitialView(): ViewMode {
   return new URLSearchParams(window.location.search).get("view") === "timeline" ? "timeline" : "compact";
@@ -281,20 +281,15 @@ function GroupLabel({ group }: { group: VoiceEvent[] }) {
     ...new Set(group.filter((e) => !isTranscriptEvent(e)).map((e) => shortEventType(e.type))),
   ];
   const distinctNonDelta = group.filter((e) => !isDelta(e)).length;
+  const label = nonTranscriptTypes.length > 0 ? nonTranscriptTypes.join(", ") : !text ? shortEventType(first.type) : "";
 
   return (
-    <>
-      <span className="vr-type tabular">
-        <span className="vr-type-time">{seconds(first.start_ms)}</span>
-        {nonTranscriptTypes.length > 0 ? (
-          <span className="vr-type-name">{nonTranscriptTypes.join(", ")}</span>
-        ) : !text ? (
-          <span className="vr-type-name">{shortEventType(first.type)}</span>
-        ) : null}
-        {distinctNonDelta > 1 && <span className="vr-count">{distinctNonDelta} events</span>}
-      </span>
-      {text && <span className="vr-text">{text}</span>}
-    </>
+    <span className="vr-inline-body">
+      <span className="vr-type-time tabular">{seconds(first.start_ms)}</span>
+      {label && <span className="vr-type-name">{label}</span>}
+      {text && <span className="vr-text-inline">{text}</span>}
+      {distinctNonDelta > 1 && <span className="vr-count tabular">({distinctNonDelta})</span>}
+    </span>
   );
 }
 
@@ -330,8 +325,8 @@ const EventLane = memo(function EventLane({
       | { kind: "gap"; key: string; rawTop: number; estH: number; gap: AudioGap }
     > = groups.map((g) => {
       const text = groupText(g);
-      const lines = text ? Math.min(3, Math.ceil(text.length / 44)) : 0;
-      const estH = 26 + lines * 19;
+      const lines = text ? Math.min(3, Math.max(1, Math.ceil((text.length + 8) / 48))) : 1;
+      const estH = 10 + lines * 18;
       return { kind: "group", key: g[0].id, rawTop: y(g[0].start_ms, scale), estH, group: g };
     });
 
@@ -340,7 +335,7 @@ const EventLane = memo(function EventLane({
         kind: "gap",
         key: `gap-${gap.lane}-${gap.start_ms}`,
         rawTop: y(gap.start_ms, scale),
-        estH: 28,
+        estH: 24,
         gap,
       });
     }
@@ -350,7 +345,7 @@ const EventLane = memo(function EventLane({
     const out: LaneItem[] = [];
     for (const item of items) {
       const top = Math.max(item.rawTop, cursor);
-      cursor = top + item.estH + 4;
+      cursor = top + item.estH + 3;
       if (item.kind === "group") {
         out.push({ kind: "group", key: item.key, rawTop: item.rawTop, top, group: item.group });
       } else {
@@ -493,13 +488,12 @@ const CompactDuplexList = memo(function CompactDuplexList({
         const isRowActive = playing && position >= row.start_ms && position <= Math.max(row.end_ms, row.start_ms + 300);
         return (
           <div key={row.key} data-start-ms={row.start_ms} data-end-ms={row.end_ms}>
-            {row.silenceBeforeMs >= 2000 && (
+            {row.silenceBeforeMs >= 6000 && (
               <div className="vr-silence tabular">
-                <span>{formatSpanDuration(row.silenceBeforeMs)} pause</span>
+                <span>{formatSpanDuration(row.silenceBeforeMs)} silence</span>
               </div>
             )}
             <div className={`vr-c-row ${isRowActive ? "is-active" : ""}`}>
-              <div className="vr-c-time tabular">{shortSeconds(row.start_ms)}</div>
               <div className="vr-c-cell caller">{row.caller.map(renderItem)}</div>
               <div className="vr-c-cell model">{row.model.map(renderItem)}</div>
             </div>
@@ -541,8 +535,8 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
 
   const gapsBySpeaker = useMemo<Record<Speaker, AudioGap[]>>(
     () => ({
-      caller: audio.buffers.caller ? uncoveredRegions("caller", audio.buffers.caller, columns[0]) : [],
-      model: audio.buffers.model ? uncoveredRegions("model", audio.buffers.model, columns[1]) : [],
+      caller: audio.buffers.caller ? uncoveredRegions("caller", audio.buffers.caller, columns[0], 1000) : [],
+      model: audio.buffers.model ? uncoveredRegions("model", audio.buffers.model, columns[1], 1000) : [],
     }),
     [audio.buffers.caller, audio.buffers.model, columns],
   );
@@ -735,7 +729,7 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
   }
 
   const height = Math.max(240, y(duration, TIMELINE_SCALE) + 96);
-  const tickStep = 5;
+  const tickStep = 10;
   const phraseText = fragments.length > 1 ? groupText(fragments) : "";
   const selectedText = phraseText || selected?.text || "";
   const selectedEndMs =
@@ -827,8 +821,8 @@ export function VoiceReader({ detail, dataset, initialTurn, onSave, onDelete }: 
 
         <div className="vr-body">
           <div className="vr-scroll">
-            <div className="vr-head vr-grid-2">
-              <div className="vr-head-time">Time</div>
+            <div className={`vr-head ${viewMode === "compact" ? "vr-grid-compact" : "vr-grid-2"}`}>
+              {viewMode === "timeline" && <div className="vr-head-time">Time</div>}
               <div className="caller">
                 <span>Caller</span>
                 {!tracks.includes("caller") && <small className="vr-no-rec">No recording</small>}
