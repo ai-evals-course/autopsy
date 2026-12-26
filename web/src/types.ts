@@ -15,6 +15,7 @@ export interface TraceAxialLink {
 }
 
 export interface TraceListRow {
+  source_format?: string;
   trace_id: string;
   external_id: string;
   task_id: string;
@@ -55,6 +56,8 @@ export interface TraceListResponse {
 }
 
 export interface SpanItem {
+  metadata_json?: string;
+  parent_span_id?: string;
   span_id: string;
   turn_number: number;
   seq: number;
@@ -87,6 +90,7 @@ export interface AnnotationItem {
 }
 
 export interface TraceDetail {
+  source_format?: string;
   trace_id: string;
   task_id: string;
   model: string;

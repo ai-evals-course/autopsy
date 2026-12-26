@@ -122,6 +122,8 @@ class DatasetStore:
         self,
         trace_rows: list[dict[str, Any]],
         span_rows: list[dict[str, Any]],
+        *,
+        audio: dict[str, dict[str, tuple[str, bytes]]] | None = None,
     ) -> dict[str, int]:
         if not trace_rows:
             return {"imported_traces": 0, "skipped_duplicates": 0, "imported_spans": 0}
@@ -148,6 +150,19 @@ class DatasetStore:
         if new_spans:
             self.table("spans").add(pa.Table.from_pylist(new_spans, schema=SPANS_SCHEMA))
 
+        # Keep recordings out of SQL, trace lists, exports and the Quail prompt.
+        tracks = [
+            {"trace_id": tid, "lane": lane, "mime": mime, "data": data}
+            for tid, recordings in (audio or {}).items()
+            if tid in new_trace_ids
+            for lane, (mime, data) in recordings.items()
+        ]
+        if tracks:
+            if "voice_audio" in self.db.list_tables().tables:
+                self.table("voice_audio").add(tracks)
+            else:
+                self.db.create_table("voice_audio", data=tracks)
+
         self.refresh_indexes()
         return {
             "imported_traces": len(new_traces),
@@ -158,6 +173,19 @@ class DatasetStore:
     # -----------------------------------------------------------------------
     # Trace Queries + Open Code / Axial Code Joins
     # -----------------------------------------------------------------------
+
+    def voice_track(self, trace_id: str, lane: str) -> tuple[str, bytes] | None:
+        if lane not in ("caller", "model") or "voice_audio" not in self.db.list_tables().tables:
+            return None
+        rows = (
+            self.table("voice_audio")
+            .search()
+            .where(f"trace_id = '{_escape_sql_str(trace_id)}' AND lane = '{lane}'")
+            .limit(1)
+            .to_arrow()
+            .to_pylist()
+        )
+        return (rows[0]["mime"], rows[0]["data"]) if rows else None
 
     def _latest_prompt_version_id(self) -> str | None:
         pvs = self.read_rows("prompt_versions")

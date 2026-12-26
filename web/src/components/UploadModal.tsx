@@ -83,8 +83,9 @@ export function UploadModal({
         <p className="muted" style={{ margin: "0 0 14px", fontSize: 13 }}>
           Auto-detects <strong>Claude Code</strong>, <strong>Codex CLI</strong>, <strong>Cursor</strong>,{" "}
           <strong>Antigravity</strong>, <strong>OpenClaw / WildClawBench</strong>, <strong>OTLP JSON</strong>,{" "}
-          <strong>Langfuse</strong>, <strong>Braintrust</strong>, and generic JSONL. Accepts multiple files,
-          whole folders, or <code>.zip</code> archives.
+          <strong>Langfuse</strong>, <strong>Braintrust</strong>, generic JSONL and <strong>voice sessions</strong>. Accepts multiple files,
+          whole folders, or <code>.zip</code> archives. For voice, zip the JSON with the separate
+          caller and model recordings. Secret scrubbing only applies to text.
         </p>
 
         <div

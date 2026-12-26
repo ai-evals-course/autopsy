@@ -161,15 +161,15 @@ export const api = {
   listAnnotations: (dataset: string) =>
     req<{ annotations: AnnotationItem[] }>(`/d/${dataset}/annotations.json`),
 
-  addAnnotation: (dataset: string, traceId: string, noteText: string, turnNumber = 0) =>
+  addAnnotation: (dataset: string, traceId: string, noteText: string, turnNumber = 0, triggerRerun?: boolean) =>
     req<AnnotationItem>(`/api/v1/datasets/${dataset}/annotations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ trace_id: traceId, note_text: noteText, turn_number: turnNumber }),
+      body: JSON.stringify({ trace_id: traceId, note_text: noteText, turn_number: turnNumber, trigger_rerun: triggerRerun }),
     }),
 
-  deleteAnnotation: (dataset: string, annotationId: string) =>
-    req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/annotations/${annotationId}`, { method: "DELETE" }),
+  deleteAnnotation: (dataset: string, annotationId: string, triggerRerun = true) =>
+    req<{ deleted: boolean }>(`/api/v1/datasets/${dataset}/annotations/${annotationId}?trigger_rerun=${triggerRerun}`, { method: "DELETE" }),
 
   promptPreview: (dataset: string) =>
     req<{ instruction_text: string; compiled_sql: string; explain: { estimated_wall_s: number; estimated_usd: number; model: string } }>(

@@ -695,6 +695,8 @@ export default function App() {
             />
           ) : openTraceId ? (
             <TraceReaderView
+              key={JSON.stringify([dataset, openTraceId])}
+              rows={traceData?.dataset === dataset ? traceData.rows : undefined}
               dataset={dataset}
               traceId={openTraceId}
               reloadKey={reviewTick}
@@ -719,7 +721,7 @@ export default function App() {
           ) : tab === "traces" ? (
             <TracesView
               dataset={dataset}
-              data={traceData}
+              data={traceData?.dataset === dataset ? traceData : null}
               outcome={outcome}
               setOutcome={setOutcome}
               axialCode={axialCode}

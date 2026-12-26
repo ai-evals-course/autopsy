@@ -279,6 +279,7 @@ export function TracesView({
                         <TaskId taskId={row.task_id} variant="text" />
                       </span>
                     )}
+                    {row.source_format === "voice" && <span className="chip chip-static">Voice</span>}
                     <span className="mono soft">· {row.model}</span>
                     {row.note_count > 0 && (
                       <span className="mono soft" style={{ fontSize: 11.5 }}>

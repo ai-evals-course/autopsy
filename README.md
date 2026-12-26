@@ -47,6 +47,46 @@ uv run --no-sync autopsy import ~/.claude/projects/my-project/ --dataset my-trac
 uv run --no-sync autopsy serve
 ```
 
+### Voice sessions
+
+Open a call from **Traces** to see the caller, voice model and background agent on one clock. Click either waveform to listen from that instant, or choose **Both voices** to hear overlap. Amber marks audio peaks outside timed transcript intervals. Noise and imprecise timestamps can also produce these marks.
+
+![A delegation in the voice model lane while the background agent prepares a reply](assets/voice-reader.png)
+
+Select an event to inspect its source, replay a clip or follow linked events. The reader joins adjacent transcript fragments for readability and keeps the individual deltas in the inspector. Type a note to pin it to the current playback time. The note links back to that instant even if no event was logged. Use **Previous** and **Next** to step through voice calls in the current results.
+
+To try the recorded restaurant booking, download `conversation.wav` and `transcript.txt` from the [OpenAI Cookbook recording](https://github.com/openai/openai-cookbook/tree/main/examples/audio/duplex_voice_agent_evaluation/recorded-example) into one folder. The converter splits the stereo channels and preserves the event names in the published log.
+
+```bash
+python examples/voice.py /path/to/recorded-example booking.zip
+uv run --no-sync autopsy import booking.zip --dataset voice
+uv run --no-sync autopsy serve
+```
+
+#### Import a call
+
+Zip a JSON file with its mono audio files in the same directory. Both recordings must start at the same session time. Use **Upload traces** or the CLI. The following example shows the input format.
+
+```json
+{
+  "id": "call-1",
+  "duration_ms": 12000,
+  "voice": {
+    "tracks": {"caller": "caller.wav", "model": "model.wav"},
+    "events": [
+      {"type": "session.input_transcript.delta", "start_ms": 1000, "end_ms": 1200, "delta": "What is"},
+      {"type": "session.delegation.created", "offset_ms": 2400, "delegation": {"id": "d1", "target": "client"}},
+      {"type": "response.event", "offset_ms": 2450, "delegation_id": "d1", "event": {"type": "response.created"}}
+    ]
+  }
+}
+```
+
+- Give each session a unique `id`. A ZIP can contain several sessions. Omit missing tracks or use JSON alone for event-only review. Supported recordings are WAV, MP3, Ogg and FLAC up to 64 MiB per track, subject to browser codec support.
+- Use milliseconds from the beginning of the recording. Events can overlap. Set `lane` to `caller`, `model` or `background` for custom event types and put display text in `value`. By default, `session.input_*` goes to the caller, `response.*` to the background agent and other events to the voice model. Use `is_transcript` for custom transcript events.
+- Supply `event_id` and `parent_event_id`, `delegation_id` or `call_id` to link related events. Each event becomes a span with a turn number for annotations. The trace reader supports up to 10,000 events per session.
+- Recordings stay in the dataset's separate audio table. Text exports and Quail prompts exclude audio. Secret scrubbing does not redact speech. Only import recordings you can store and share with users of the viewer.
+
 ## Connect a Quail GPU
 
 Trace browsing, notes, SQL queries, and charts run locally on CPU. Quail AI-SQL queries (`AI.MAP`, `AI.CLASSIFY`, and `AI.IF`) require a CUDA GPU (H100, B200, RTX PRO 6000, or L40S). `autopsy` detects a local GPU automatically or connects to a remote GPU worker through `--quail-endpoint`.

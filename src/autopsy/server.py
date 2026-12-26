@@ -37,6 +37,7 @@ from autopsy.config import (
 )
 from autopsy.demo_data import seed_demo_dataset
 from autopsy.importers import import_text_into_store, import_zip_bytes_into_store
+from autopsy.importers.voice import VoiceImportError
 from autopsy.loop import ErrorAnalysisLoop, EventBus, compute_structural_divergence
 from autopsy.mosaic import MosaicDuckDBPool
 from autopsy.quail_exec import QuailExecutor, QuailUnavailableError, is_ai_sql
@@ -141,6 +142,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(QuailUnavailableError)
     async def quail_unavailable_handler(_request: Request, exc: QuailUnavailableError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(VoiceImportError)
+    async def voice_import_error(_request: Request, exc: VoiceImportError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.get("/api/v1/datasets/{dataset}/traces/{trace_id}/audio/{lane}")
+    def voice_audio(dataset: str, trace_id: str, lane: str) -> Response:
+        track = registry.get_dataset(dataset).voice_track(trace_id, lane)
+        if track is None:
+            raise HTTPException(status_code=404, detail="Recording unavailable")
+        mime, data = track
+        return Response(
+            data, media_type=mime,
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+        )
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -422,13 +438,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return updated
 
     @app.delete("/api/v1/datasets/{dataset}/annotations/{annotation_id}")
-    async def delete_annotation(dataset: str, annotation_id: str) -> dict[str, Any]:
+    async def delete_annotation(
+        dataset: str, annotation_id: str, trigger_rerun: bool = True
+    ) -> dict[str, Any]:
         ds = registry.get_dataset(dataset)
         ok = await ds.delete_annotation(annotation_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Annotation not found")
         bus.publish(dataset, "annotation_deleted", {"annotation_id": annotation_id})
-        loop.schedule_open_coding_after_note_change(ds)
+        if trigger_rerun:
+            loop.schedule_open_coding_after_note_change(ds)
         return {"deleted": True, "annotation_id": annotation_id}
 
     @app.get("/api/v1/datasets/{dataset}/prompt-preview")

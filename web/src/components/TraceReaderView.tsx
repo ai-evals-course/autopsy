@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { AnnotationItem, TraceDetail } from "../types";
+import type { AnnotationItem, TraceDetail, TraceListRow } from "../types";
+import { VoiceReader } from "./VoiceReader";
 import { TaskId } from "./TaskId";
 import { TurnBlock } from "./TurnBlock";
 import { TurnSparkline } from "./TurnSparkline";
 
 export function TraceReaderView({
   dataset,
+  rows,
   traceId,
   initialFocusTurn,
   codeCursor,
@@ -17,6 +19,7 @@ export function TraceReaderView({
   reloadKey = 0,
 }: {
   dataset: string;
+  rows?: TraceListRow[];
   traceId: string;
   initialFocusTurn?: number | null;
   codeCursor?: { label: string; index: number; total: number } | null;
@@ -32,6 +35,7 @@ export function TraceReaderView({
   const [composingTurn, setComposingTurn] = useState<number | null>(null);
   const [noteText, setNoteText] = useState("");
   const [focusTurn, setFocusTurn] = useState<number | null>(initialFocusTurn ?? null);
+  const [showTurns, setShowTurns] = useState(false);
   const [showAllNotes, setShowAllNotes] = useState(false);
   const [promptSql, setPromptSql] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -97,7 +101,7 @@ export function TraceReaderView({
     if (!noteText.trim()) return;
     setSaving(true);
     try {
-      await api.addAnnotation(dataset, traceId, noteText.trim(), turnNumber);
+      await api.addAnnotation(dataset, traceId, noteText.trim(), turnNumber, detail?.source_format === "voice" ? false : undefined);
       setNoteText("");
       setComposingTurn(null);
       await load();
@@ -107,7 +111,7 @@ export function TraceReaderView({
   };
 
   const handleDeleteNote = async (annId: string) => {
-    await api.deleteAnnotation(dataset, annId);
+    await api.deleteAnnotation(dataset, annId, detail?.source_format !== "voice");
     await load();
   };
 
@@ -129,6 +133,9 @@ export function TraceReaderView({
   if (!detail) return <p className="muted">Loading trace {traceId}…</p>;
 
   const partner = detail.compare_candidates[0];
+  const voice = detail.source_format === "voice";
+  const calls = voice && !codeCursor ? rows?.filter(row => row.source_format === "voice") ?? [] : [];
+  const index = calls.findIndex(row => row.trace_id === traceId);
   const unanchoredNotes = detail.annotations.filter((a) => !a.turn_number);
 
   return (
@@ -138,6 +145,18 @@ export function TraceReaderView({
         <button className="btn btn-sm btn-ghost" onClick={onBack}>
           &larr; All traces
         </button>
+        {index >= 0 && calls.length > 1 && (
+          <>
+            <button className="btn btn-sm" disabled={!index} onClick={() => onOpenTrace(calls[index - 1].trace_id)}>
+              ← Previous
+            </button>
+            <span className="mono">Call {index + 1} of {calls.length}</span>
+            <button className="btn btn-sm" disabled={index + 1 === calls.length}
+              onClick={() => onOpenTrace(calls[index + 1].trace_id)}>
+              Next →
+            </button>
+          </>
+        )}
         {codeCursor && onCodeStep && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <button
@@ -167,7 +186,7 @@ export function TraceReaderView({
           {detail.trace_id}
         </span>
         <span className="mono muted">
-          {detail.model} · {detail.outcome || "unknown"} · {detail.turn_count} turns ·{" "}
+          {detail.model} · {detail.outcome || "unknown"} · {detail.turn_count} {voice ? "events" : "turns"} ·{" "}
           {(detail.duration_ms / 1000).toFixed(1)} s · {detail.human_views} human · {detail.ai_review_count} AI
         </span>
         {detail.review_status === "uncoded" ? (
@@ -200,8 +219,21 @@ export function TraceReaderView({
         </div>
       )}
 
+      {voice && (
+        <VoiceReader
+          detail={detail}
+          dataset={dataset}
+          initialTurn={initialFocusTurn}
+          onSave={async (text, turn) => {
+            await api.addAnnotation(dataset, traceId, text, turn, false);
+            await load();
+          }}
+          onDelete={handleDeleteNote}
+        />
+      )}
+
       {/* Interactive turn sparkline */}
-      <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 14 }}>
+      {!voice && <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 14 }}>
         <TurnSparkline
           segments={detail.span_timeline}
           highlightedTurn={focusTurn}
@@ -221,7 +253,7 @@ export function TraceReaderView({
             {detail.open_code || "open code anchor"}
           </span>
         </div>
-      </div>
+      </div>}
 
       {/* Structured trace attributes (grader score, metadata, tokens, cost) */}
       {(detail.reward !== undefined && detail.reward !== null) ||
@@ -325,7 +357,7 @@ export function TraceReaderView({
         </div>
       )}
 
-      {unanchoredNotes.length > 0 && (
+      {!voice && unanchoredNotes.length > 0 && (
         <div style={{ marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
           {unanchoredNotes.map((ann) => (
             <div key={ann.annotation_id} className="nb-note-card" style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
@@ -340,7 +372,12 @@ export function TraceReaderView({
 
       {/* Jupyter-notebook-style sequential turns with LEFT-margin notes & Accept/Dismiss on AI open codes */}
       <div>
-        {detail.turns.map((turn) => {
+        {voice && (
+          <button className="btn btn-sm" aria-expanded={showTurns} onClick={() => setShowTurns(!showTurns)}>
+            {showTurns ? "Hide coding notebook" : "Show coding notebook"}
+          </button>
+        )}
+        {(!voice || showTurns) && detail.turns.map((turn) => {
           const turnNotes = detail.annotations.filter((a) => a.turn_number === turn.turn);
           const isComposing = composingTurn === turn.turn;
 
