@@ -62,7 +62,9 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
     assert cmp.json()["semantic_divergence"] is not None
 
     # Unified DataFusion SQL endpoint
-    sql_r = client.get("/d/swe-bench-qwen/sql.json", params={"sql": "SELECT COUNT(*) AS c FROM traces"})
+    sql_r = client.get(
+        "/d/swe-bench-qwen/sql.json", params={"sql": "SELECT COUNT(*) AS c FROM traces"}
+    )
     assert sql_r.status_code == 200
     assert sql_r.json()["rows"][0]["c"] == 60
 
@@ -95,7 +97,10 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
 
     mosaic_r = client.post(
         "/api/v1/datasets/swe-bench-qwen/mosaic",
-        json={"type": "arrow", "sql": "SELECT axial_code, COUNT(*) AS n FROM trace_analysis GROUP BY axial_code"},
+        json={
+            "type": "arrow",
+            "sql": "SELECT axial_code, COUNT(*) AS n FROM trace_analysis GROUP BY axial_code",
+        },
     )
     assert mosaic_r.status_code == 200
     assert mosaic_r.headers["content-type"].startswith("application/vnd.apache.arrow.stream")
@@ -126,7 +131,9 @@ def test_datasette_endpoints_and_agent_panel(tmp_path: Path) -> None:
 
     # Without a Quail GPU backend connected, starting an AI-SQL run returns HTTP 503 (never simulates)
     if client.get("/api/health").json()["backend"] == "unconfigured":
-        no_gpu = client.post("/api/v1/datasets/swe-bench-qwen/runs", json={"run_type": "open_code_uncoded"})
+        no_gpu = client.post(
+            "/api/v1/datasets/swe-bench-qwen/runs", json={"run_type": "open_code_uncoded"}
+        )
         assert no_gpu.status_code == 503
         assert "No Quail GPU backend" in no_gpu.json()["detail"]
 

@@ -137,7 +137,11 @@ def resolvebench_row_to_raw_trace(row: dict[str, Any]) -> RawTrace:
         turn += 1
         closing = final_message
         if final_action:
-            closing = f"[Final action: {final_action}]\n\n{final_message}" if final_message else f"[Final action: {final_action}]"
+            closing = (
+                f"[Final action: {final_action}]\n\n{final_message}"
+                if final_message
+                else f"[Final action: {final_action}]"
+            )
         spans.append(
             RawSpan(
                 turn_number=turn,

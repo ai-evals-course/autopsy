@@ -72,7 +72,9 @@ def parse_ai_open_code_text(text: str, default_turn: int = 0) -> tuple[str, int,
     return (slug, default_turn, raw)
 
 
-def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def normalize_open_code_row(
+    row: dict[str, Any], row_lookup: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
     """Normalize a raw Quail SQL row (AI.MAP / AI.CLASSIFY) into autopsy's open-code schema."""
     if "state" in row and "raw_code" in row:
         return row
@@ -107,7 +109,9 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
         slug = re.sub(r"[^a-z0-9_]+", "_", known_code.lower()).strip("_")
         turn = _clamp_window_turn(default_turn)
         if evidence_quote and src.get("behavior_text"):
-            turn = _clamp_window_turn(_locate_quote_turn(src.get("behavior_text", ""), evidence_quote, default_turn))
+            turn = _clamp_window_turn(
+                _locate_quote_turn(src.get("behavior_text", ""), evidence_quote, default_turn)
+            )
         return {
             "trace_id": trace_id,
             "state": "coded",
@@ -131,7 +135,8 @@ def normalize_open_code_row(row: dict[str, Any], row_lookup: dict[str, dict[str,
         "trace_id": trace_id,
         "state": "coded",
         "raw_code": slug or "needs_review",
-        "explanation": location + (explanation or open_code_text or "Missing prediction. Check the source."),
+        "explanation": location
+        + (explanation or open_code_text or "Missing prediction. Check the source."),
         "evidence_turn": _clamp_window_turn(turn),
         "evidence_quote": evidence_quote,
     }
@@ -181,7 +186,9 @@ def normalize_axial_apply_row(
     return {"trace_id": trace_id, "matches": matches}
 
 
-def normalize_divergence_row(row: dict[str, Any], pair_lookup: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any]:
+def normalize_divergence_row(
+    row: dict[str, Any], pair_lookup: dict[tuple[str, str], dict[str, Any]]
+) -> dict[str, Any]:
     """Normalize a Quail AI.MAP divergence row."""
     if "structural_div_turn" in row and "semantic_div_turn" in row:
         return row
@@ -404,7 +411,9 @@ class QuailExecutor:
         try:
             import quail
 
-            cfg = quail.EngineConfig(model=self.settings.quail_model, device=self.settings.quail_device)
+            cfg = quail.EngineConfig(
+                model=self.settings.quail_model, device=self.settings.quail_device
+            )
             with quail.Session(config=cfg) as session:
                 for name, tbl in tables.items():
                     id_col = _table_id_col(tbl)
@@ -514,12 +523,15 @@ class QuailExecutor:
                     if not raw_rows:
                         continue
                     normalized = self._normalize_batch(raw_rows, task_kind, ctx)
-                    yield normalized, {
-                        "wall_s": round(time.monotonic() - t0, 3),
-                        "backend": "quail-flight",
-                        "model": self.settings.quail_model,
-                        "device": self.settings.quail_device,
-                    }
+                    yield (
+                        normalized,
+                        {
+                            "wall_s": round(time.monotonic() - t0, 3),
+                            "backend": "quail-flight",
+                            "model": self.settings.quail_model,
+                            "device": self.settings.quail_device,
+                        },
+                    )
 
                 try:
                     regions = await asyncio.to_thread(client.report, remote_id)
@@ -527,15 +539,18 @@ class QuailExecutor:
                         fresh = sum(int(r.get("fresh_tokens", 0)) for r in regions)
                         cached = sum(int(r.get("cached_tokens", 0)) for r in regions)
                         usd = sum(float(r.get("usd_per_query", 0.0)) for r in regions)
-                        yield [], {
-                            "wall_s": round(time.monotonic() - t0, 3),
-                            "backend": "quail-flight",
-                            "model": self.settings.quail_model,
-                            "device": self.settings.quail_device,
-                            "fresh_tokens": fresh,
-                            "cached_tokens": cached,
-                            "usd_per_query": round(usd, 6),
-                        }
+                        yield (
+                            [],
+                            {
+                                "wall_s": round(time.monotonic() - t0, 3),
+                                "backend": "quail-flight",
+                                "model": self.settings.quail_model,
+                                "device": self.settings.quail_device,
+                                "fresh_tokens": fresh,
+                                "cached_tokens": cached,
+                                "usd_per_query": round(usd, 6),
+                            },
+                        )
                 except Exception:
                     pass
             finally:
@@ -577,7 +592,9 @@ class QuailExecutor:
                         if frame.get("type") == "error":
                             raise RuntimeError(frame.get("error") or "Quail Modal worker error")
                         raw_rows = frame.get("rows") or []
-                        normalized = self._normalize_batch(raw_rows, task_kind, ctx) if raw_rows else []
+                        normalized = (
+                            self._normalize_batch(raw_rows, task_kind, ctx) if raw_rows else []
+                        )
                         metrics = {
                             "wall_s": round(time.monotonic() - t0, 3),
                             "backend": "quail-modal-http",
@@ -612,10 +629,13 @@ class QuailExecutor:
                 if not raw_rows:
                     continue
                 normalized = self._normalize_batch(raw_rows, task_kind, ctx)
-                yield normalized, {
-                    "wall_s": round(time.monotonic() - t0, 3),
-                    "backend": "quail-local",
-                    "model": self.settings.quail_model,
-                    "device": self.settings.quail_device,
-                }
+                yield (
+                    normalized,
+                    {
+                        "wall_s": round(time.monotonic() - t0, 3),
+                        "backend": "quail-local",
+                        "model": self.settings.quail_model,
+                        "device": self.settings.quail_device,
+                    },
+                )
             return

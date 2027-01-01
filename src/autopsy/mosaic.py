@@ -58,7 +58,11 @@ def _build_trace_analysis_arrow(store: DatasetStore) -> pa.Table:
 
 def _build_saturation_arrow(store: DatasetStore) -> pa.Table:
     codes = sorted(
-        [c for c in store.read_rows("codes") if c.get("is_active", True) and c.get("state") == "coded"],
+        [
+            c
+            for c in store.read_rows("codes")
+            if c.get("is_active", True) and c.get("state") == "coded"
+        ],
         key=lambda c: c.get("seq_id", 0),
     )
     seen: set[str] = set()
@@ -74,7 +78,7 @@ class MosaicDuckDBPool:
     """Executes Mosaic RestConnector SQL queries over live LanceDB Arrow tables using DuckDB."""
 
     def execute(self, store: DatasetStore, *, query_type: str, sql: str) -> bytes | None:
-        con = duckdb.connect(":memory:", config={"enable_external_access":False, "threads":2})
+        con = duckdb.connect(":memory:", config={"enable_external_access": False, "threads": 2})
         try:
             names = set(re.findall(r"\b\w+\b", sql.lower()))
             for name in names.intersection(TABLE_SCHEMAS):
@@ -90,9 +94,7 @@ class MosaicDuckDBPool:
 
             rel = con.sql(sql)
             arrow_tbl = (
-                rel.to_arrow_table()
-                if hasattr(rel, "to_arrow_table")
-                else rel.fetch_arrow_table()
+                rel.to_arrow_table() if hasattr(rel, "to_arrow_table") else rel.fetch_arrow_table()
             )
             if not isinstance(arrow_tbl, pa.Table):
                 arrow_tbl = pa.table(arrow_tbl)
@@ -104,7 +106,9 @@ class MosaicDuckDBPool:
             con.close()
 
 
-def build_mosaic_specs(store: DatasetStore, *, show_annotations: bool = True) -> dict[str, dict[str, Any]]:
+def build_mosaic_specs(
+    store: DatasetStore, *, show_annotations: bool = True
+) -> dict[str, dict[str, Any]]:
     """Declarative cross-filtered Mosaic JSON specs with ONE consistent semantic palette:
     crimson (#c41230) = fail, forest green (#137a45) = pass, grey (#8a8787) = unknown.
     """

@@ -17,7 +17,10 @@ from autopsy.importers import import_path_into_store
 from autopsy.server import create_app
 from autopsy.store import StoreRegistry
 
-app = typer.Typer(name="autopsy", help="Command-line tool and local web viewer for finding failure patterns in LLM and agent traces.")
+app = typer.Typer(
+    name="autopsy",
+    help="Command-line tool and local web viewer for finding failure patterns in LLM and agent traces.",
+)
 console = Console()
 
 
@@ -25,8 +28,12 @@ console = Console()
 def serve(
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8420, help="Bind port"),
-    storage: Optional[str] = typer.Option(None, help="LanceDB storage root (local path or s3://...)"),
-    quail_endpoint: Optional[str] = typer.Option(None, help="Remote/Modal quail-server gRPC endpoint"),
+    storage: Optional[str] = typer.Option(
+        None, help="LanceDB storage root (local path or s3://...)"
+    ),
+    quail_endpoint: Optional[str] = typer.Option(
+        None, help="Remote/Modal quail-server gRPC endpoint"
+    ),
     model: str = typer.Option("qwen4-35b-a3b-fp8", help="Quail model name"),
     device: str = typer.Option("h100-sxm", help="Quail GPU device"),
 ) -> None:
@@ -53,9 +60,14 @@ def serve(
 
 @app.command("import")
 def import_cmd(
-    path: Path = typer.Argument(..., help="File or directory of dumped traces (JSONL, OTLP, Claude Code, Langfuse, Braintrust)"),
+    path: Path = typer.Argument(
+        ...,
+        help="File or directory of dumped traces (JSONL, OTLP, Claude Code, Langfuse, Braintrust)",
+    ),
     dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
-    fmt: str = typer.Option("auto", "--format", "-f", help="Format: auto|claude_code|otlp|langfuse|braintrust|jsonl"),
+    fmt: str = typer.Option(
+        "auto", "--format", "-f", help="Format: auto|claude_code|otlp|langfuse|braintrust|jsonl"
+    ),
     storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
     no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction on import"),
 ) -> None:
@@ -81,7 +93,9 @@ def demo(
         help="Comma-separated models/runs (or 'all')",
     ),
     tasks: int = typer.Option(0, help="Max tasks per domain (0 = all shared tasks)"),
-    offline_synthetic: bool = typer.Option(False, help="Seed offline synthetic traces instead of downloading from HF"),
+    offline_synthetic: bool = typer.Option(
+        False, help="Seed offline synthetic traces instead of downloading from HF"
+    ),
     host: str = typer.Option("127.0.0.1", help="Bind host"),
     port: int = typer.Option(8420, help="Bind port"),
     storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
@@ -106,7 +120,9 @@ def demo(
     src = source.strip().lower()
     if offline_synthetic:
         res = asyncio.run(seed_demo_dataset(ds))
-        console.print(f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans.")
+        console.print(
+            f"Seeded offline demo dataset [bold]{dataset}[/bold]: {res['imported_traces']} traces, {res['imported_spans']} spans."
+        )
     elif src in ("tau2voice", "tau2-voice", "voice"):
         from autopsy.tau2voice import (
             DEFAULT_DOMAINS,
@@ -144,7 +160,11 @@ def demo(
         chosen_models = (
             list(MODEL_DISPLAY_NAMES.keys())
             if runs.strip().lower() == "all"
-            else ([r.strip() for r in runs.split(",") if r.strip()] if runs.strip() else DEFAULT_MODELS)
+            else (
+                [r.strip() for r in runs.split(",") if r.strip()]
+                if runs.strip()
+                else DEFAULT_MODELS
+            )
         )
         console.print(
             f"Downloading real multi-turn agent trajectories from [bold]AgentSuite/{bench}-trajectories[/bold] "
@@ -189,7 +209,11 @@ def demo(
         chosen = (
             AVAILABLE_RUNS
             if runs.strip().lower() == "all"
-            else ([r.strip() for r in runs.split(",") if r.strip()] if "openclaw-" in runs else DEFAULT_RUNS)
+            else (
+                [r.strip() for r in runs.split(",") if r.strip()]
+                if "openclaw-" in runs
+                else DEFAULT_RUNS
+            )
         )
         max_t = tasks if tasks > 0 else 100
         console.print(
@@ -207,24 +231,38 @@ def demo(
         chosen_models = (
             list(MODEL_DISPLAY_NAMES.keys())
             if runs.strip().lower() == "all"
-            else ([r.strip() for r in runs.split(",") if r.strip() in MODEL_DISPLAY_NAMES] or list(MODEL_DISPLAY_NAMES.keys()))
+            else (
+                [r.strip() for r in runs.split(",") if r.strip() in MODEL_DISPLAY_NAMES]
+                or list(MODEL_DISPLAY_NAMES.keys())
+            )
         )
         max_t = tasks if tasks > 0 else 100
         console.print(
             f"Downloading real customer-support trajectories from [bold]Hubble42/ResolveBench[/bold] "
             f"({len(chosen_models)} models × {max_t} tasks)…"
         )
-        res = asyncio.run(import_resolvebench(ds, models=chosen_models, trials=[1], max_tasks=max_t))
+        res = asyncio.run(
+            import_resolvebench(ds, models=chosen_models, trials=[1], max_tasks=max_t)
+        )
         console.print(
             f"Imported into [bold]{dataset}[/bold]: {res['imported_traces']} traces, "
             f"{res['imported_spans']} spans (skipped {res['skipped_duplicates']} duplicates)."
         )
     if not seed_only:
-        serve(host=host, port=port, storage=cfg.storage_uri, quail_endpoint=cfg.quail_endpoint, model=cfg.quail_model, device=cfg.quail_device)
+        serve(
+            host=host,
+            port=port,
+            storage=cfg.storage_uri,
+            quail_endpoint=cfg.quail_endpoint,
+            model=cfg.quail_model,
+            device=cfg.quail_device,
+        )
 
 
 @app.command("datasets")
-def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB storage root")) -> None:
+def list_datasets_cmd(
+    storage: Optional[str] = typer.Option(None, help="LanceDB storage root"),
+) -> None:
     """List LanceDB datasets in the storage root."""
     cfg = get_settings()
     if storage:
@@ -236,14 +274,24 @@ def list_datasets_cmd(storage: Optional[str] = typer.Option(None, help="LanceDB 
     tbl.add_column("Notes", justify="right")
     tbl.add_column("Axial Codes", justify="right")
     for item in reg.list_datasets():
-        tbl.add_row(item["slug"], str(item["trace_count"]), str(item["note_count"]), str(item["axial_code_count"]))
+        tbl.add_row(
+            item["slug"],
+            str(item["trace_count"]),
+            str(item["note_count"]),
+            str(item["axial_code_count"]),
+        )
     console.print(tbl)
 
 
 @app.command("push")
 def push_cmd(
-    path: Path = typer.Argument(..., help="Local file or folder (~/.claude/projects/..., ~/.codex/sessions/..., ~/.cursor/..., ~/.gemini/antigravity/...)"),
-    url: str = typer.Option(..., "--url", "-u", help="Target autopsy app URL (e.g. https://...modal.run)"),
+    path: Path = typer.Argument(
+        ...,
+        help="Local file or folder (~/.claude/projects/..., ~/.codex/sessions/..., ~/.cursor/..., ~/.gemini/antigravity/...)",
+    ),
+    url: str = typer.Option(
+        ..., "--url", "-u", help="Target autopsy app URL (e.g. https://...modal.run)"
+    ),
     dataset: str = typer.Option(..., "--dataset", "-d", help="Target dataset slug"),
     no_scrub: bool = typer.Option(False, "--no-scrub", help="Disable secret redaction"),
 ) -> None:
@@ -270,7 +318,11 @@ def push_cmd(
         if count == 0:
             console.print("[yellow]No .jsonl/.json/.txt trace files found.[/yellow]")
             raise typer.Exit(code=1)
-        resp = httpx.post(endpoint, files={"files": (f"{p.name}.zip", buf.getvalue(), "application/zip")}, timeout=120)
+        resp = httpx.post(
+            endpoint,
+            files={"files": (f"{p.name}.zip", buf.getvalue(), "application/zip")},
+            timeout=120,
+        )
     else:
         resp = httpx.post(endpoint, files={"files": (p.name, p.read_bytes())}, timeout=120)
 

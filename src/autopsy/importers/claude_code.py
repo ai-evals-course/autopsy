@@ -9,7 +9,9 @@ from typing import Any
 from autopsy.importers.common import RawSpan, RawTrace
 
 
-def parse_claude_code_jsonl(lines: list[dict[str, Any]], source_name: str = "session") -> list[RawTrace]:
+def parse_claude_code_jsonl(
+    lines: list[dict[str, Any]], source_name: str = "session"
+) -> list[RawTrace]:
     """Parse one Claude Code session JSONL stream into a RawTrace."""
     if not lines:
         return []
@@ -50,7 +52,9 @@ def parse_claude_code_jsonl(lines: list[dict[str, Any]], source_name: str = "ses
         if etype == "user" or msg.get("role") == "user":
             if isinstance(content, str) and content.strip():
                 turn_num += 1
-                spans.append(RawSpan(turn_number=turn_num, kind="user", content=content, started_at=ts))
+                spans.append(
+                    RawSpan(turn_number=turn_num, kind="user", content=content, started_at=ts)
+                )
             elif isinstance(content, list):
                 has_non_tool_result = any(
                     isinstance(b, dict) and b.get("type") != "tool_result" for b in content
@@ -59,7 +63,14 @@ def parse_claude_code_jsonl(lines: list[dict[str, Any]], source_name: str = "ses
                     turn_num += 1
                 for blk in content:
                     if isinstance(blk, str) and blk.strip():
-                        spans.append(RawSpan(turn_number=max(1, turn_num), kind="user", content=blk, started_at=ts))
+                        spans.append(
+                            RawSpan(
+                                turn_number=max(1, turn_num),
+                                kind="user",
+                                content=blk,
+                                started_at=ts,
+                            )
+                        )
                     elif isinstance(blk, dict):
                         btype = blk.get("type")
                         if btype == "tool_result":
@@ -98,7 +109,9 @@ def parse_claude_code_jsonl(lines: list[dict[str, Any]], source_name: str = "ses
         elif etype == "assistant" or msg.get("role") == "assistant":
             turn_num += 1
             if isinstance(content, str) and content.strip():
-                spans.append(RawSpan(turn_number=turn_num, kind="assistant", content=content, started_at=ts))
+                spans.append(
+                    RawSpan(turn_number=turn_num, kind="assistant", content=content, started_at=ts)
+                )
             elif isinstance(content, list):
                 for blk in content:
                     if not isinstance(blk, dict):

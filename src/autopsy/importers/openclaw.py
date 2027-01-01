@@ -101,7 +101,9 @@ def parse_openclaw_jsonl(
         elif role == "assistant":
             turn_num += 1
             if isinstance(content, str) and content.strip():
-                spans.append(RawSpan(turn_number=turn_num, kind="assistant", content=content, started_at=ts))
+                spans.append(
+                    RawSpan(turn_number=turn_num, kind="assistant", content=content, started_at=ts)
+                )
             elif isinstance(content, list):
                 for blk in content:
                     if not isinstance(blk, dict):
@@ -110,18 +112,37 @@ def parse_openclaw_jsonl(
                     if btype == "thinking":
                         t_txt = str(blk.get("thinking") or blk.get("text") or "").strip()
                         if t_txt:
-                            spans.append(RawSpan(turn_number=turn_num, kind="thinking", content=t_txt, started_at=ts))
+                            spans.append(
+                                RawSpan(
+                                    turn_number=turn_num,
+                                    kind="thinking",
+                                    content=t_txt,
+                                    started_at=ts,
+                                )
+                            )
                     elif btype == "text":
                         t_txt = str(blk.get("text") or "").strip()
                         if t_txt:
-                            spans.append(RawSpan(turn_number=turn_num, kind="assistant", content=t_txt, started_at=ts))
+                            spans.append(
+                                RawSpan(
+                                    turn_number=turn_num,
+                                    kind="assistant",
+                                    content=t_txt,
+                                    started_at=ts,
+                                )
+                            )
                     elif btype in ("toolCall", "tool_use"):
                         cid = str(blk.get("id") or "")
                         tname = str(blk.get("name") or "tool")
                         args = blk.get("arguments") if "arguments" in blk else blk.get("input", {})
                         call_turn[cid] = turn_num
                         cmd_preview = (
-                            str(args.get("command") or args.get("path") or args.get("file_path") or tname)
+                            str(
+                                args.get("command")
+                                or args.get("path")
+                                or args.get("file_path")
+                                or tname
+                            )
                             if isinstance(args, dict)
                             else str(args)
                         )

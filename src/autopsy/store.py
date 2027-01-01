@@ -40,12 +40,22 @@ TABLE_SCHEMAS: dict[str, pa.Schema] = {
     "trace_comparisons": TRACE_COMPARISONS_SCHEMA,
     "saved_queries": SAVED_QUERIES_SCHEMA,
     "trace_reviews": TRACE_REVIEWS_SCHEMA,
-    "assessments": pa.schema([
-        ("trace_id", pa.string()), ("scope", pa.string()), ("revision", pa.string()),
-        ("mode", pa.string()), ("seed", pa.int64()), ("population", pa.int64()),
-        ("tag_source", pa.string()), ("sample_filters", pa.string()),
-        ("label", pa.string()), ("verdict", pa.string()), ("turn", pa.int32()), ("created_at", pa.string()),
-    ]),
+    "assessments": pa.schema(
+        [
+            ("trace_id", pa.string()),
+            ("scope", pa.string()),
+            ("revision", pa.string()),
+            ("mode", pa.string()),
+            ("seed", pa.int64()),
+            ("population", pa.int64()),
+            ("tag_source", pa.string()),
+            ("sample_filters", pa.string()),
+            ("label", pa.string()),
+            ("verdict", pa.string()),
+            ("turn", pa.int32()),
+            ("created_at", pa.string()),
+        ]
+    ),
 }
 
 
@@ -148,7 +158,9 @@ class DatasetStore:
         if not trace_rows:
             return {"imported_traces": 0, "skipped_duplicates": 0, "imported_spans": 0}
 
-        existing_traces = self.table("traces").search().select(["external_id"]).limit(None).to_arrow().to_pylist()
+        existing_traces = (
+            self.table("traces").search().select(["external_id"]).limit(None).to_arrow().to_pylist()
+        )
         existing_ext = {r["external_id"] for r in existing_traces if r.get("external_id")}
 
         new_traces: list[dict[str, Any]] = []
@@ -386,10 +398,19 @@ class DatasetStore:
         offset: int = 0,
         compact: bool = False,
     ) -> dict[str, Any]:
-        versions = tuple(self.table(name).version for name in (
-            "traces", "codes", "annotations", "trace_reviews", "prompt_versions",
-            "axial_codes", "trace_axial_codes", "assessments",
-        ))
+        versions = tuple(
+            self.table(name).version
+            for name in (
+                "traces",
+                "codes",
+                "annotations",
+                "trace_reviews",
+                "prompt_versions",
+                "axial_codes",
+                "trace_axial_codes",
+                "assessments",
+            )
+        )
         catalog = self._catalog
         if catalog is None or catalog[0] != versions:
             catalog = self._catalog = (versions, *self._build_catalog())
@@ -405,17 +426,23 @@ class DatasetStore:
                 fts_ids = set()
                 for name, fields in [
                     ("traces", ["trace_id", "task_id", "summary"]),
-                    ("annotations", ["note_text","suggested_code","quoted_excerpt"]),
+                    ("annotations", ["note_text", "suggested_code", "quoted_excerpt"]),
                     ("spans", ["content", "name", "args_json"]),
                 ]:
-                    batches=self.table(name).search().select(list(dict.fromkeys(["trace_id", *fields]))).limit(None).to_batches()
+                    batches = (
+                        self.table(name)
+                        .search()
+                        .select(list(dict.fromkeys(["trace_id", *fields])))
+                        .limit(None)
+                        .to_batches()
+                    )
                     for batch in batches:
                         for field in fields:
                             mask = pc.match_substring(batch[field], needle, ignore_case=True)
                             fts_ids.update(batch["trace_id"].filter(mask).to_pylist())
-                if len(self._search_cache)>=12:
+                if len(self._search_cache) >= 12:
                     self._search_cache.clear()
-                self._search_cache[key]=fts_ids
+                self._search_cache[key] = fts_ids
 
         # Apply active filters
         filtered: list[dict[str, Any]] = []
@@ -426,7 +453,11 @@ class DatasetStore:
                 continue
             if model and model != "all" and (row["model"] or "unknown") != model:
                 continue
-            if open_code_state and open_code_state != "all" and row["open_code_state"] != open_code_state:
+            if (
+                open_code_state
+                and open_code_state != "all"
+                and row["open_code_state"] != open_code_state
+            ):
                 continue
             if review_status and review_status != "all" and row["review_status"] != review_status:
                 continue
@@ -444,7 +475,9 @@ class DatasetStore:
         sort_key = sort.removesuffix("_desc").removesuffix("_asc")
         if sort_key not in TRACES_SCHEMA.names or sort_key.endswith(("_json", "_text")):
             sort_key = "ingested_at"
-        filtered.sort(key=lambda r: (r.get(sort_key) is None, r.get(sort_key), r["trace_id"]), reverse=reverse)
+        filtered.sort(
+            key=lambda r: (r.get(sort_key) is None, r.get(sort_key), r["trace_id"]), reverse=reverse
+        )
 
         total = len(filtered)
         page = []
@@ -488,7 +521,7 @@ class DatasetStore:
         latest_pv_id = self._latest_prompt_version_id()
 
         verdicts = {}
-        for check in sorted(self.read_rows("assessments"), key=lambda v:v["created_at"]):
+        for check in sorted(self.read_rows("assessments"), key=lambda v: v["created_at"]):
             if check["scope"] == "review":
                 verdicts[check["trace_id"]] = check["verdict"]
         enriched: list[dict[str, Any]] = []
@@ -543,7 +576,11 @@ class DatasetStore:
                     and not ln.strip().startswith("[")
                     and "restricted, non-interactive environment" not in ln.lower()
                 ]
-                raw_summary = " ".join(" ".join(lines_clean).split())[:160] if lines_clean else re.sub(r"^\[[^\]]+\]\s+score\s+[0-9.]+\s*", "", raw_summary)
+                raw_summary = (
+                    " ".join(" ".join(lines_clean).split())[:160]
+                    if lines_clean
+                    else re.sub(r"^\[[^\]]+\]\s+score\s+[0-9.]+\s*", "", raw_summary)
+                )
 
             enriched.append(
                 {
@@ -639,7 +676,14 @@ class DatasetStore:
 
     def get_trace_detail(self, trace_id: str) -> dict[str, Any] | None:
         safe_id = _escape_sql_str(trace_id)
-        rows = self.table("traces").search().where(f"trace_id = '{safe_id}'").limit(1).to_arrow().to_pylist()
+        rows = (
+            self.table("traces")
+            .search()
+            .where(f"trace_id = '{safe_id}'")
+            .limit(1)
+            .to_arrow()
+            .to_pylist()
+        )
         if not rows:
             return None
         t = rows[0]
@@ -703,13 +747,27 @@ class DatasetStore:
         turns: list[dict[str, Any]] = []
         for tn in sorted(turns_map.keys()):
             turn_spans = turns_map[tn]
-            role = "User" if any(s["kind"] == "user" for s in turn_spans) else (
-                "System" if all(s["kind"] == "system" for s in turn_spans) else "Assistant"
+            role = (
+                "User"
+                if any(s["kind"] == "user" for s in turn_spans)
+                else ("System" if all(s["kind"] == "system" for s in turn_spans) else "Assistant")
             )
             has_err = any(s.get("is_error") for s in turn_spans)
             is_ev = tn in ev_turns
             ev_lbl, ev_expl = ev_details.get(tn, ("", ""))
-            kind = "evidence" if is_ev else ("error" if has_err else ("tool" if any(s["kind"] in ("tool_call", "tool_result") for s in turn_spans) else "normal"))
+            kind = (
+                "evidence"
+                if is_ev
+                else (
+                    "error"
+                    if has_err
+                    else (
+                        "tool"
+                        if any(s["kind"] in ("tool_call", "tool_result") for s in turn_spans)
+                        else "normal"
+                    )
+                )
+            )
             turns.append(
                 {
                     "turn": tn,
@@ -756,7 +814,11 @@ class DatasetStore:
         oc_pass = (
             None
             if code_row is None
-            else ("latest" if not latest_pv_id or code_row.get("prompt_version_id") == latest_pv_id else "older")
+            else (
+                "latest"
+                if not latest_pv_id or code_row.get("prompt_version_id") == latest_pv_id
+                else "older"
+            )
         )
         explicit_rev = rev.get("code_review_status") or ""
         if oc_state == "uncoded":
@@ -792,9 +854,13 @@ class DatasetStore:
             "metadata": json.loads(t.get("metadata_json") or "{}"),
             "span_timeline": timeline,
             "open_code_state": oc_state,
-            "open_code": None if code_row is None or code_row.get("state") != "coded" else code_row.get("raw_code"),
+            "open_code": None
+            if code_row is None or code_row.get("state") != "coded"
+            else code_row.get("raw_code"),
             "open_code_pass": oc_pass,
-            "open_code_explanation": "" if code_row is None else (code_row.get("explanation") or ""),
+            "open_code_explanation": ""
+            if code_row is None
+            else (code_row.get("explanation") or ""),
             "review_status": r_status,
             "human_views": human_views,
             "ai_review_count": ai_passes,
@@ -840,7 +906,9 @@ class DatasetStore:
             self.table("annotations").add(pa.Table.from_pylist([full], schema=ANNOTATIONS_SCHEMA))
             return full
 
-    async def update_annotation(self, annotation_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+    async def update_annotation(
+        self, annotation_id: str, patch: dict[str, Any]
+    ) -> dict[str, Any] | None:
         async with self._lock:
             rows = self.read_rows("annotations")
             updated: dict[str, Any] | None = None
@@ -890,7 +958,9 @@ class DatasetStore:
                 "created_by": pv.get("created_by", "system"),
                 "created_at": utc_now(),
             }
-            self.table("prompt_versions").add(pa.Table.from_pylist([row], schema=PROMPT_VERSIONS_SCHEMA))
+            self.table("prompt_versions").add(
+                pa.Table.from_pylist([row], schema=PROMPT_VERSIONS_SCHEMA)
+            )
             return row
 
     def list_prompt_versions(self) -> list[dict[str, Any]]:
@@ -1020,13 +1090,21 @@ class DatasetStore:
         assessments = {}
         for verdict in sorted(self.read_rows("assessments"), key=lambda v: v["created_at"]):
             if verdict["mode"] == "audit":
-                assessments.setdefault((verdict["scope"], verdict["revision"]), {})[verdict["trace_id"]] = verdict
+                assessments.setdefault((verdict["scope"], verdict["revision"]), {})[
+                    verdict["trace_id"]
+                ] = verdict
         for r in rows:
             if not include_archived and r.get("status") in ("merged", "archived"):
                 continue
             tids = list(dict.fromkeys(traces_by_axial.get(r["axial_code_id"], [])))
             decisions = assessments.get((r["axial_code_id"], r["updated_at"]), {})
-            checks = {"confirmed": 0, "false_positives": 0, "missed": 0, "correct_negatives": 0, "unsure": 0}
+            checks = {
+                "confirmed": 0,
+                "false_positives": 0,
+                "missed": 0,
+                "correct_negatives": 0,
+                "unsure": 0,
+            }
             for check in decisions.values():
                 decision = check["verdict"]
                 if decision == "match":
@@ -1061,7 +1139,9 @@ class DatasetStore:
             rows = self.read_rows("axial_codes")
             now = utc_now()
             slug = data.get("slug") or slugify(data["name"])
-            existing = next((r for r in rows if r["slug"] == slug and r["status"] != "merged"), None)
+            existing = next(
+                (r for r in rows if r["slug"] == slug and r["status"] != "merged"), None
+            )
             if existing:
                 existing["name"] = data["name"]
                 existing["definition"] = data.get("definition", existing["definition"])
@@ -1088,7 +1168,9 @@ class DatasetStore:
             self._replace_table("axial_codes", rows)
             return new_row
 
-    async def update_axial_code(self, axial_code_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+    async def update_axial_code(
+        self, axial_code_id: str, patch: dict[str, Any]
+    ) -> dict[str, Any] | None:
         async with self._lock:
             rows = self.read_rows("axial_codes")
             target = None
@@ -1153,14 +1235,20 @@ class DatasetStore:
             links = self.read_rows("trace_axial_codes")
             seen_pairs: set[tuple[str, str]] = set()
             new_links: list[dict[str, Any]] = []
-            for lnk in sorted(links, key=lambda link:link["source"] != "human"):
-                aid = primary["axial_code_id"] if lnk["axial_code_id"] in other_ids else lnk["axial_code_id"]
+            for lnk in sorted(links, key=lambda link: link["source"] != "human"):
+                aid = (
+                    primary["axial_code_id"]
+                    if lnk["axial_code_id"] in other_ids
+                    else lnk["axial_code_id"]
+                )
                 slug = primary["slug"] if lnk["axial_code_id"] in other_ids else lnk["axial_slug"]
                 key = (lnk["trace_id"], aid)
                 if key in seen_pairs:
                     continue
                 seen_pairs.add(key)
-                new_links.append({**lnk, "axial_code_id": aid, "axial_slug": slug, "updated_at": now})
+                new_links.append(
+                    {**lnk, "axial_code_id": aid, "axial_slug": slug, "updated_at": now}
+                )
             self._replace_table("trace_axial_codes", new_links)
             return primary
 
@@ -1169,16 +1257,23 @@ class DatasetStore:
             links = self.read_rows("trace_axial_codes")
             for link in links:
                 if link["axial_code_id"] == source and link["trace_id"] in trace_ids:
-                    link.update(axial_code_id=target["axial_code_id"], axial_slug=target["slug"],
-                                source="human",verified=True, updated_at=utc_now())
-            self._replace_table("trace_axial_codes",links)
+                    link.update(
+                        axial_code_id=target["axial_code_id"],
+                        axial_slug=target["slug"],
+                        source="human",
+                        verified=True,
+                        updated_at=utc_now(),
+                    )
+            self._replace_table("trace_axial_codes", links)
             categories = self.read_rows("axial_codes")
             for category in categories:
                 if category["axial_code_id"] == source:
                     category["updated_at"] = utc_now()
-            self._replace_table("axial_codes",categories)
+            self._replace_table("axial_codes", categories)
 
-    async def set_trace_axial_codes(self, new_links: list[dict[str, Any]], replace_all: bool = True) -> int:
+    async def set_trace_axial_codes(
+        self, new_links: list[dict[str, Any]], replace_all: bool = True
+    ) -> int:
         async with self._lock:
             now = utc_now()
             formatted = [
@@ -1199,12 +1294,16 @@ class DatasetStore:
             if replace_all:
                 manual = [r for r in self.read_rows("trace_axial_codes") if r["source"] == "human"]
                 keys = {(r["trace_id"], r["axial_code_id"]) for r in manual}
-                formatted = [r for r in formatted if (r["trace_id"], r["axial_code_id"]) not in keys]
+                formatted = [
+                    r for r in formatted if (r["trace_id"], r["axial_code_id"]) not in keys
+                ]
                 self._replace_table("trace_axial_codes", manual + formatted)
             else:
                 existing = self.read_rows("trace_axial_codes")
                 existing_keys = {(r["trace_id"], r["axial_code_id"]) for r in formatted}
-                kept = [r for r in existing if (r["trace_id"], r["axial_code_id"]) not in existing_keys]
+                kept = [
+                    r for r in existing if (r["trace_id"], r["axial_code_id"]) not in existing_keys
+                ]
                 self._replace_table("trace_axial_codes", kept + formatted)
             return len(formatted)
 
@@ -1247,7 +1346,9 @@ class DatasetStore:
                     "right_trace_id": item["right_trace_id"],
                     "task_id": item.get("task_id", ""),
                     "structural_div_turn": int(item.get("structural_div_turn") or 1),
-                    "semantic_div_turn": int(item.get("semantic_div_turn") or item.get("structural_div_turn") or 1),
+                    "semantic_div_turn": int(
+                        item.get("semantic_div_turn") or item.get("structural_div_turn") or 1
+                    ),
                     "divergence_summary": item.get("divergence_summary", ""),
                     "run_id": item.get("run_id", ""),
                     "created_at": now,
@@ -1411,7 +1512,9 @@ class DatasetStore:
             elif all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
                 arr = pa.array(vals, type=pa.int64())
             elif all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
-                arr = pa.array([float(v) if v is not None else None for v in vals], type=pa.float64())
+                arr = pa.array(
+                    [float(v) if v is not None else None for v in vals], type=pa.float64()
+                )
             else:
                 arr = pa.array([str(v) if v is not None else None for v in vals], type=pa.string())
             out = out.append_column(k, arr)
@@ -1445,18 +1548,60 @@ class DatasetStore:
         traces = self.read_arrow("traces")
         full, _ = self._enrich_traces_with_metadata(traces, leak_free=False)
         beh, beh_promoted = self._enrich_traces_with_metadata(traces, leak_free=True)
-        skip = {"external_id", "source_format", "prompt_version_tag", "content_hash", "ingested_at",
-                "span_timeline_json", "metadata_json", "agent_name", "source_dataset"}
+        skip = {
+            "external_id",
+            "source_format",
+            "prompt_version_tag",
+            "content_hash",
+            "ingested_at",
+            "span_timeline_json",
+            "metadata_json",
+            "agent_name",
+            "source_dataset",
+        }
         return {
-            "spans": [c for c in self._spans_for_quail(None).column_names
-                      if c not in {"parent_span_id", "external_span_id", "depth", "metadata_json", "started_at"}],
+            "spans": [
+                c
+                for c in self._spans_for_quail(None).column_names
+                if c
+                not in {
+                    "parent_span_id",
+                    "external_span_id",
+                    "depth",
+                    "metadata_json",
+                    "started_at",
+                }
+            ],
             "traces": [c for c in full.column_names if c not in skip],
-            "behavior_traces": [c for c in self._BEHAVIOR_BASE_COLS if c in beh.column_names and c not in skip] + beh_promoted,
-            "trace_windows": ["window_id", "trace_id", "model", "task_id", "start_turn", "end_turn", "window_text"],
-            "annotations": ["annotation_id", "trace_id", "turn_number", "note_text", "suggested_code"],
+            "behavior_traces": [
+                c for c in self._BEHAVIOR_BASE_COLS if c in beh.column_names and c not in skip
+            ]
+            + beh_promoted,
+            "trace_windows": [
+                "window_id",
+                "trace_id",
+                "model",
+                "task_id",
+                "start_turn",
+                "end_turn",
+                "window_text",
+            ],
+            "annotations": [
+                "annotation_id",
+                "trace_id",
+                "turn_number",
+                "note_text",
+                "suggested_code",
+            ],
             "codes": ["trace_id", "state", "raw_code", "explanation", "evidence_turn", "is_active"],
             "axial_codes": ["axial_code_id", "slug", "name", "definition", "status"],
-            "trace_axial_codes": ["trace_id", "axial_code_id", "axial_slug", "confidence", "evidence_turn"],
+            "trace_axial_codes": [
+                "trace_id",
+                "axial_code_id",
+                "axial_slug",
+                "confidence",
+                "evidence_turn",
+            ],
         }
 
     def _spans_for_quail(self, sql: str | None) -> pa.Table:
@@ -1494,7 +1639,9 @@ class DatasetStore:
         for col in ("model", "task_id", "domain"):
             if col not in spans.column_names:
                 vals = [meta.get(t, {}).get(col) for t in tids]
-                spans = spans.append_column(col, pa.array([None if v is None else str(v) for v in vals], type=pa.string()))
+                spans = spans.append_column(
+                    col, pa.array([None if v is None else str(v) for v in vals], type=pa.string())
+                )
 
         if sql and not re.search(r"SELECT\s+(\w+\.)?\*", sql, re.IGNORECASE):
             always = {"span_id", "trace_id", "turn_number", "seq", "kind", "name"}
@@ -1506,7 +1653,9 @@ class DatasetStore:
             spans = spans.select(keep)
         return spans
 
-    def _register_arrow_table(self, ctx: datafusion.SessionContext, name: str, tbl: pa.Table) -> None:
+    def _register_arrow_table(
+        self, ctx: datafusion.SessionContext, name: str, tbl: pa.Table
+    ) -> None:
         batches = tbl.to_batches()
         if not batches:
             empty_batch = pa.RecordBatch.from_arrays(
@@ -1589,7 +1738,9 @@ class DatasetStore:
                         "task_id": task_id,
                         "start_turn": 1,
                         "end_turn": max(1, int(t.get("turn_count") or 1)),
-                        "window_text": _cap_txt(t.get("behavior_text") or t.get("summary") or "", max_window_chars),
+                        "window_text": _cap_txt(
+                            t.get("behavior_text") or t.get("summary") or "", max_window_chars
+                        ),
                     }
                 )
                 continue
@@ -1705,8 +1856,12 @@ class DatasetStore:
             if name == "traces":
                 traces_enriched, _ = self._enrich_traces_with_metadata(arrow_tbl, leak_free=False)
                 self._register_arrow_table(ctx, "traces", traces_enriched)
-                beh_enriched, beh_promoted = self._enrich_traces_with_metadata(arrow_tbl, leak_free=True)
-                keep = [c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names] + beh_promoted
+                beh_enriched, beh_promoted = self._enrich_traces_with_metadata(
+                    arrow_tbl, leak_free=True
+                )
+                keep = [
+                    c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names
+                ] + beh_promoted
                 behavior_tbl = beh_enriched.select(keep)
             else:
                 self._register_arrow_table(ctx, name, arrow_tbl)
@@ -1722,7 +1877,12 @@ class DatasetStore:
         if re.search(r"\btrace_windows\b", sql, re.IGNORECASE):
             self._register_arrow_table(ctx, "trace_windows", self.build_trace_windows())
 
-        options = datafusion.SQLOptions().with_allow_ddl(False).with_allow_dml(False).with_allow_statements(False)
+        options = (
+            datafusion.SQLOptions()
+            .with_allow_ddl(False)
+            .with_allow_dml(False)
+            .with_allow_statements(False)
+        )
         df = ctx.sql(sql, options=options)
         batches = df.collect()
         if not batches:
@@ -1738,7 +1898,11 @@ class DatasetStore:
         """
         import pyarrow.compute as pc
 
-        all_names = list(TABLE_SCHEMAS.keys()) + ["failed_traces", "behavior_traces", "trace_windows"]
+        all_names = list(TABLE_SCHEMAS.keys()) + [
+            "failed_traces",
+            "behavior_traces",
+            "trace_windows",
+        ]
         if sql:
             wanted = {
                 name
@@ -1763,7 +1927,8 @@ class DatasetStore:
             drop = [
                 c
                 for c in heavy
-                if c in tbl.column_names and not re.search(rf"\b{re.escape(c)}\b", sql, re.IGNORECASE)
+                if c in tbl.column_names
+                and not re.search(rf"\b{re.escape(c)}\b", sql, re.IGNORECASE)
             ]
             if not drop:
                 return tbl
@@ -1786,7 +1951,9 @@ class DatasetStore:
                 beh_enriched, beh_promoted = self._enrich_traces_with_metadata(
                     traces_tbl, leak_free=True
                 )
-                keep = [c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names] + beh_promoted
+                keep = [
+                    c for c in self._BEHAVIOR_BASE_COLS if c in beh_enriched.column_names
+                ] + beh_promoted
                 tables["behavior_traces"] = _prune_unused_blobs(beh_enriched.select(keep))
             elif name == "spans":
                 tables["spans"] = self._spans_for_quail(sql)

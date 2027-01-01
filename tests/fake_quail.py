@@ -29,7 +29,9 @@ class FakeQuailExecutor(QuailExecutor):
         ctx = context or {}
         if task_kind == "open_code":
             raw_rows = []
-            rows = tables["trace_windows"].to_pylist() if ctx.get("assisted") else ctx.get("rows", [])
+            rows = (
+                tables["trace_windows"].to_pylist() if ctx.get("assisted") else ctx.get("rows", [])
+            )
             for r in rows:
                 raw_rows.append(
                     {
@@ -39,7 +41,10 @@ class FakeQuailExecutor(QuailExecutor):
                         "open_code": "blind_retry_loop | turn 4 | Repeated failing command without fixing stderr.",
                     }
                 )
-            yield self._normalize_batch(raw_rows, task_kind, ctx), {"backend": "quail-test-fake", "wall_s": 0.01}
+            yield (
+                self._normalize_batch(raw_rows, task_kind, ctx),
+                {"backend": "quail-test-fake", "wall_s": 0.01},
+            )
         elif task_kind == "axial_apply":
             active = ctx.get("axial_codes", [])
             raw_rows = []
@@ -48,7 +53,10 @@ class FakeQuailExecutor(QuailExecutor):
                 for idx, ac in enumerate(active):
                     row_out[f"ax_{ac['slug']}"] = idx == 0
                 raw_rows.append(row_out)
-            yield self._normalize_batch(raw_rows, task_kind, ctx), {"backend": "quail-test-fake", "wall_s": 0.01}
+            yield (
+                self._normalize_batch(raw_rows, task_kind, ctx),
+                {"backend": "quail-test-fake", "wall_s": 0.01},
+            )
         elif task_kind == "divergence":
             raw_rows = [
                 {
@@ -59,4 +67,7 @@ class FakeQuailExecutor(QuailExecutor):
                 }
                 for p in ctx.get("pairs", [])
             ]
-            yield self._normalize_batch(raw_rows, task_kind, ctx), {"backend": "quail-test-fake", "wall_s": 0.01}
+            yield (
+                self._normalize_batch(raw_rows, task_kind, ctx),
+                {"backend": "quail-test-fake", "wall_s": 0.01},
+            )

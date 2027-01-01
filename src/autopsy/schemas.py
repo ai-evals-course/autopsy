@@ -51,7 +51,9 @@ SPANS_SCHEMA = pa.schema(
         pa.field("turn_number", pa.int32()),
         pa.field("seq", pa.int32()),
         pa.field("depth", pa.int16()),
-        pa.field("kind", pa.string()),  # 'system'|'user'|'assistant'|'thinking'|'tool_call'|'tool_result'|'subagent'|'span'
+        pa.field(
+            "kind", pa.string()
+        ),  # 'system'|'user'|'assistant'|'thinking'|'tool_call'|'tool_result'|'subagent'|'span'
         pa.field("name", pa.string()),
         pa.field("content", pa.large_string()),
         pa.field("args_json", pa.string()),
@@ -107,7 +109,9 @@ RUNS_SCHEMA = pa.schema(
         pa.field("run_id", pa.string()),
         pa.field("prompt_version_id", pa.string()),
         pa.field("quail_query_id", pa.string()),
-        pa.field("run_type", pa.string()),  # 'open_code_uncoded'|'open_code_refresh'|'axial_apply'|'divergence'|'sql'
+        pa.field(
+            "run_type", pa.string()
+        ),  # 'open_code_uncoded'|'open_code_refresh'|'axial_apply'|'divergence'|'sql'
         pa.field("model", pa.string()),
         pa.field("device", pa.string()),
         pa.field("status", pa.string()),  # 'queued'|'running'|'succeeded'|'failed'|'cancelled'
@@ -210,6 +214,7 @@ TRACE_REVIEWS_SCHEMA = pa.schema(
 # API Request / Response Models
 # ---------------------------------------------------------------------------
 
+
 class CreateDatasetRequest(BaseModel):
     slug: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     description: str = ""
@@ -244,9 +249,9 @@ class StartRunRequest(BaseModel):
     example_ids: list[str] = Field(default_factory=list, max_length=12)
     preview_id: str = ""
     seed: int = 42
-    run_type: Literal["assisted", "open_code_uncoded", "open_code_refresh", "axial_apply", "divergence", "sql"] = (
-        "open_code_uncoded"
-    )
+    run_type: Literal[
+        "assisted", "open_code_uncoded", "open_code_refresh", "axial_apply", "divergence", "sql"
+    ] = "open_code_uncoded"
     sql_text: str | None = None
     limit: int | None = Field(default=None, ge=1)
     dry_run: bool = False

@@ -29,7 +29,9 @@ async def test_mcp_tools_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     cfg = Settings(storage_uri=str(tmp_path))
     reg = StoreRegistry(str(tmp_path))
     monkeypatch.setattr(mcp_server, "_registry", reg)
-    monkeypatch.setattr(mcp_server, "_loop", ErrorAnalysisLoop(cfg, FakeQuailExecutor(cfg), EventBus()))
+    monkeypatch.setattr(
+        mcp_server, "_loop", ErrorAnalysisLoop(cfg, FakeQuailExecutor(cfg), EventBus())
+    )
     ds = reg.create_dataset("mcp-demo")
     await seed_demo_dataset(ds)
 

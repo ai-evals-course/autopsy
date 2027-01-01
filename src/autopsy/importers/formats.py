@@ -23,7 +23,11 @@ def _outcome_from_scores(scores: Any) -> tuple[str, float | None]:
             avg = sum(vals) / len(vals)
             return ("pass" if avg >= 0.5 else "fail"), float(avg)
     elif isinstance(scores, list):
-        nums = [s.get("value") for s in scores if isinstance(s, dict) and isinstance(s.get("value"), (int, float))]
+        nums = [
+            s.get("value")
+            for s in scores
+            if isinstance(s, dict) and isinstance(s.get("value"), (int, float))
+        ]
         if nums:
             avg = sum(nums) / len(nums)
             return ("pass" if avg >= 0.5 else "fail"), float(avg)
@@ -75,7 +79,11 @@ def parse_langfuse(records: list[dict[str, Any]]) -> list[RawTrace]:
                     )
                 )
             if obs.get("output") is not None:
-                kind = "tool_result" if "tool" in oname.lower() else ("assistant" if otype == "GENERATION" else "span")
+                kind = (
+                    "tool_result"
+                    if "tool" in oname.lower()
+                    else ("assistant" if otype == "GENERATION" else "span")
+                )
                 if kind == "assistant" and obs.get("input") is not None:
                     turn_num += 1
                 spans.append(
@@ -95,7 +103,9 @@ def parse_langfuse(records: list[dict[str, Any]]) -> list[RawTrace]:
 
         if tr.get("output") and not obs_list:
             turn_num += 1
-            spans.append(RawSpan(turn_number=turn_num, kind="assistant", content=_to_str(tr["output"])))
+            spans.append(
+                RawSpan(turn_number=turn_num, kind="assistant", content=_to_str(tr["output"]))
+            )
 
         meta = tr.get("metadata") if isinstance(tr.get("metadata"), dict) else {}
         traces.append(
@@ -133,7 +143,9 @@ def parse_braintrust(records: list[dict[str, Any]]) -> list[RawTrace]:
                 if not isinstance(sp, dict):
                     continue
                 turn_num += 1
-                sp_attr = sp.get("span_attributes") if isinstance(sp.get("span_attributes"), dict) else {}
+                sp_attr = (
+                    sp.get("span_attributes") if isinstance(sp.get("span_attributes"), dict) else {}
+                )
                 sp_type = str(sp_attr.get("type") or sp.get("type") or "span").lower()
                 sp_name = str(sp_attr.get("name") or sp.get("name") or sp_type)
                 is_err = bool(sp.get("error"))
@@ -163,10 +175,14 @@ def parse_braintrust(records: list[dict[str, Any]]) -> list[RawTrace]:
         else:
             if rec.get("input") is not None:
                 turn_num += 1
-                spans.append(RawSpan(turn_number=turn_num, kind="user", content=_to_str(rec["input"])))
+                spans.append(
+                    RawSpan(turn_number=turn_num, kind="user", content=_to_str(rec["input"]))
+                )
             if rec.get("output") is not None:
                 turn_num += 1
-                spans.append(RawSpan(turn_number=turn_num, kind="assistant", content=_to_str(rec["output"])))
+                spans.append(
+                    RawSpan(turn_number=turn_num, kind="assistant", content=_to_str(rec["output"]))
+                )
 
         traces.append(
             RawTrace(
@@ -229,7 +245,9 @@ def parse_generic_jsonl(records: list[dict[str, Any]]) -> list[RawTrace]:
                             name=str(m.get("name") or ""),
                             content=_to_str(m["content"]),
                             exit_code=int(m.get("exit_code") or 0),
-                            is_error=bool(m.get("is_error") or (m.get("exit_code") not in (0, None))),
+                            is_error=bool(
+                                m.get("is_error") or (m.get("exit_code") not in (0, None))
+                            ),
                         )
                     )
                 for tc in m.get("tool_calls") or []:
@@ -250,7 +268,11 @@ def parse_generic_jsonl(records: list[dict[str, Any]]) -> list[RawTrace]:
             if rec.get("prompt") or rec.get("input"):
                 turn_num += 1
                 spans.append(
-                    RawSpan(turn_number=turn_num, kind="user", content=_to_str(rec.get("prompt") or rec.get("input")))
+                    RawSpan(
+                        turn_number=turn_num,
+                        kind="user",
+                        content=_to_str(rec.get("prompt") or rec.get("input")),
+                    )
                 )
             if rec.get("response") or rec.get("output"):
                 turn_num += 1
@@ -272,7 +294,9 @@ def parse_generic_jsonl(records: list[dict[str, Any]]) -> list[RawTrace]:
         meta = rec.get("metadata") if isinstance(rec.get("metadata"), dict) else {}
         traces.append(
             RawTrace(
-                external_id=str(rec.get("id") or rec.get("trace_id") or rec.get("session_id") or f"row_{idx}"),
+                external_id=str(
+                    rec.get("id") or rec.get("trace_id") or rec.get("session_id") or f"row_{idx}"
+                ),
                 source_format="jsonl",
                 task_id=str(rec.get("task_id") or meta.get("task_id") or ""),
                 model=str(rec.get("model") or meta.get("model") or "unknown"),

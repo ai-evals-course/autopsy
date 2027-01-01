@@ -128,7 +128,9 @@ def tau2voice_sim_to_raw_trace(
                             "type": "function_call",
                             "call_id": call_id,
                             "name": str(tc.get("name") or "tool"),
-                            "arguments": args if isinstance(args, str) else json.dumps(args, ensure_ascii=False),
+                            "arguments": args
+                            if isinstance(args, str)
+                            else json.dumps(args, ensure_ascii=False),
                         },
                     },
                 }
@@ -146,14 +148,18 @@ def tau2voice_sim_to_raw_trace(
                     "start_ms": start_ms,
                     "end_ms": end_ms,
                     "call_id": call_id,
-                    "value": content if isinstance(content, str) else json.dumps(content, ensure_ascii=False),
+                    "value": content
+                    if isinstance(content, str)
+                    else json.dumps(content, ensure_ascii=False),
                 }
             )
 
     reward_info = sim.get("reward_info") or {}
     raw_reward = reward_info.get("reward") if isinstance(reward_info, dict) else None
     reward = float(raw_reward) if isinstance(raw_reward, (int, float)) else None
-    outcome = "pass" if reward is not None and reward >= 1.0 else ("fail" if reward is not None else "")
+    outcome = (
+        "pass" if reward is not None and reward >= 1.0 else ("fail" if reward is not None else "")
+    )
     term_reason = str(sim.get("termination_reason") or "")
 
     summary = task_purpose.strip() if task_purpose else f"{domain} task {raw_task_id}"
@@ -161,7 +167,11 @@ def tau2voice_sim_to_raw_trace(
         summary = f"{summary} ({term_reason})"
 
     tracks = {"caller": "caller.ogg", "model": "model.ogg"} if has_audio else {}
-    est_duration_ms = duration_ms if duration_ms is not None else max(last_end_ms, round(float(sim.get("duration") or 0) * 1000))
+    est_duration_ms = (
+        duration_ms
+        if duration_ms is not None
+        else max(last_end_ms, round(float(sim.get("duration") or 0) * 1000))
+    )
 
     trace = RawTrace(
         external_id=f"tau2voice:{repo_id}:{domain}:{sim_id}",
@@ -218,7 +228,9 @@ def _mean_volume_db(path: Path, start_s: float, window_s: float = 3.0) -> float:
     return -99.0
 
 
-def _split_stereo_ogg(ogg_bytes: bytes, probe_model_s: float = 0.0) -> tuple[int, dict[str, tuple[str, bytes]]]:
+def _split_stereo_ogg(
+    ogg_bytes: bytes, probe_model_s: float = 0.0
+) -> tuple[int, dict[str, tuple[str, bytes]]]:
     """Split stereo tau2-voice `both.ogg` into mono `caller` and `model` Ogg tracks via ffmpeg."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -289,7 +301,9 @@ async def import_tau2voice(
         except Exception:
             pass
 
-        async def fetch_domain(domain: str) -> list[tuple[RawTrace, dict[str, tuple[str, bytes]] | None]]:
+        async def fetch_domain(
+            domain: str,
+        ) -> list[tuple[RawTrace, dict[str, tuple[str, bytes]] | None]]:
             res_resp = await client.get(f"{base_url}/trajectories/{domain}/results.json")
             if res_resp.status_code == 404:
                 return []
@@ -303,13 +317,17 @@ async def import_tau2voice(
                 if t.get("id") is not None and purpose:
                     purposes[str(t["id"])] = str(purpose)
 
-            selected = select_balanced_sims(results.get("simulation_index") or [], max_tasks_per_domain)
+            selected = select_balanced_sims(
+                results.get("simulation_index") or [], max_tasks_per_domain
+            )
             out: list[tuple[RawTrace, dict[str, tuple[str, bytes]] | None]] = []
 
             for entry in selected:
                 sim_id = str(entry["id"])
                 task_id = str(entry["task_id"])
-                sim_resp = await client.get(f"{base_url}/trajectories/{domain}/simulations/{sim_id}.json")
+                sim_resp = await client.get(
+                    f"{base_url}/trajectories/{domain}/simulations/{sim_id}.json"
+                )
                 sim_resp.raise_for_status()
                 sim = sim_resp.json()
 

@@ -174,6 +174,7 @@ def test_real_quail_ai_sql_result_normalization() -> None:
 def test_compiled_queries_plan_in_real_quail_rust_planner() -> None:
     """Verify all compiled AI-SQL queries pass real Quail Rust/DataFusion planning on qwen4-35b-a3b-fp8."""
     import pyarrow as pa
+
     quail = pytest.importorskip("quail")
     from autopsy.loop import PromptCompiler
 
@@ -200,12 +201,14 @@ def test_compiled_queries_plan_in_real_quail_rust_planner() -> None:
         )
         session.register(
             "trace_pairs",
-            pa.table({
-                "task_id": ["t1"],
-                "left_trace_id": ["tr_f"],
-                "right_trace_id": ["tr_p"],
-                "pair_text": ["[FAIL] skipped\n[PASS] fixed"],
-            }),
+            pa.table(
+                {
+                    "task_id": ["t1"],
+                    "left_trace_id": ["tr_f"],
+                    "right_trace_id": ["tr_p"],
+                    "pair_text": ["[FAIL] skipped\n[PASS] fixed"],
+                }
+            ),
             id_col="task_id",
         )
 
@@ -216,24 +219,36 @@ def test_compiled_queries_plan_in_real_quail_rust_planner() -> None:
         # 2. Fused AI.CLASSIFY + conditional AI.MAP with shared KV pipeline
         p2 = str(
             session.sql(
-                compiler.compile_open_coding([], ["edits_test_skip", "blind_retry_loop"])["compiled_sql"]
+                compiler.compile_open_coding([], ["edits_test_skip", "blind_retry_loop"])[
+                    "compiled_sql"
+                ]
             ).explain()
         )
         assert "ai-classify:0 -> ai-map:0" in p2
 
         # 3. Fused multi-AI.IF axial apply with KV rewind
-        ax_sql = compiler.compile_axial_apply([
-            {"slug": "masked_test_failure", "name": "Masked Test Failure", "definition": "Skips tests", "status": "active"},
-            {"slug": "blind_retry_loop", "name": "Blind Retry Loop", "definition": "Repeats errors", "status": "active"},
-        ])
+        ax_sql = compiler.compile_axial_apply(
+            [
+                {
+                    "slug": "masked_test_failure",
+                    "name": "Masked Test Failure",
+                    "definition": "Skips tests",
+                    "status": "active",
+                },
+                {
+                    "slug": "blind_retry_loop",
+                    "name": "Blind Retry Loop",
+                    "definition": "Repeats errors",
+                    "status": "active",
+                },
+            ]
+        )
         p3 = str(session.sql(ax_sql).explain())
         assert "KV rewind=on" in p3
 
         # 4. Pairwise semantic divergence AI.MAP
         p4 = str(session.sql(compiler.compile_semantic_divergence()).explain())
         assert "ai_map" in p4
-
-
 
 
 async def test_assisted_coding_holds_back_a_blind_sample_and_requires_a_current_preview(tmp_path):

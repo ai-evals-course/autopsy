@@ -61,7 +61,9 @@ async def import_wildclawbench(
             index_items.extend(rows[:max_tasks_per_run])
 
         # 2. Fetch raw trajectory JSONL files concurrently
-        async def _fetch_one(meta: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+        async def _fetch_one(
+            meta: dict[str, Any],
+        ) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
             trace_rel = meta.get("trace")
             if not trace_rel:
                 return None
