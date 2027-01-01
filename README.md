@@ -62,7 +62,8 @@ Click **Connect Quail GPU** in the web viewer to deploy `modal_worker/app.py` on
 ```bash
 modal deploy modal_worker/app.py
 AUTOPSY_QUAIL_SERVER_TOKEN=<token> \
-  uv run --no-sync autopsy serve --quail-endpoint https://<workspace>--autopsy-gpu-quailworker-web.modal.run
+  uv run --no-sync autopsy serve \
+    --quail-endpoint https://<workspace>--autopsy-gpu-quailworker-web.modal.run
 ```
 
 ### Self-Hosted GPU Machine
@@ -72,13 +73,18 @@ Install and start `quail-server` from [`fsdatalab/quail`](https://github.com/fsd
 ```bash
 git clone https://github.com/fsdatalab/quail.git
 cd quail && tools/build.sh
-uv run --no-sync quail-server --model qwen4-35b-a3b-fp8 --device h100-sxm --listen 127.0.0.1:50051
+uv run --no-sync quail-server \
+  --model qwen4-35b-a3b-fp8 \
+  --device h100-sxm \
+  --listen 127.0.0.1:50051
 ```
 
 Forward port `50051` to your laptop over SSH or Tailscale. Point `autopsy` at the forwarded port:
 
 ```bash
-uv run --no-sync autopsy serve --quail-endpoint grpc://127.0.0.1:50051 --model qwen4-35b-a3b-fp8
+uv run --no-sync autopsy serve \
+  --quail-endpoint grpc://127.0.0.1:50051 \
+  --model qwen4-35b-a3b-fp8
 ```
 
 ## Use an assistant
