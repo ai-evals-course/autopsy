@@ -133,7 +133,11 @@ def taubench_row_to_raw_trace(
     for msg in messages:
         role = str(msg.get("role") or "").strip().lower()
         content = msg.get("content")
-        text = content.strip() if isinstance(content, str) else _stringify(content, limit=10000).strip()
+        text = (
+            content.strip()
+            if isinstance(content, str)
+            else _stringify(content, limit=10000).strip()
+        )
         tool_calls = msg.get("tool_calls") or []
         reasoning = msg.get("reasoning_content") or msg.get("thinking") or ""
 
@@ -259,7 +263,9 @@ def taubench_row_to_raw_trace(
         f"Benchmark: {benchmark} | Domain: {domain} | Score: {score} | DB match: {db_match} | Finish: {finish_reason}",
     ]
     if breakdown:
-        grader_lines.append("Reward breakdown: " + ", ".join(f"{k}={v}" for k, v in breakdown.items()))
+        grader_lines.append(
+            "Reward breakdown: " + ", ".join(f"{k}={v}" for k, v in breakdown.items())
+        )
     task_desc = meta.get("task_description") or {}
     if isinstance(task_desc, dict) and task_desc.get("purpose"):
         grader_lines.append(f"Task purpose: {task_desc['purpose']}")
@@ -267,9 +273,16 @@ def taubench_row_to_raw_trace(
         if isinstance(a, dict):
             verdict = "MET" if a.get("met") else "FAILED"
             just = str(a.get("justification") or "").strip()
-            grader_lines.append(f"Assertion [{verdict}]: {a.get('nl_assertion', '')}" + (f" — {just}" if just else ""))
+            grader_lines.append(
+                f"Assertion [{verdict}]: {a.get('nl_assertion', '')}"
+                + (f" — {just}" if just else "")
+            )
 
-    snippet_src = first_user_msg or (task_desc.get("purpose") if isinstance(task_desc, dict) else "") or task_id
+    snippet_src = (
+        first_user_msg
+        or (task_desc.get("purpose") if isinstance(task_desc, dict) else "")
+        or task_id
+    )
     snippet = " ".join(str(snippet_src).split())
     summary = (snippet[:137] + "...") if len(snippet) > 140 else snippet
 
@@ -326,13 +339,18 @@ async def import_taubench(
     scrub_secrets: bool = True,
 ) -> dict[str, Any]:
     """Download & import paired multi-model trajectories from τ²-bench (or τ-bench) into LanceDB."""
-    bench_key = "tau-bench" if benchmark.strip().lower() in ("tau-bench", "tau1", "taubench1") else "tau2-bench"
+    bench_key = (
+        "tau-bench"
+        if benchmark.strip().lower() in ("tau-bench", "tau1", "taubench1")
+        else "tau2-bench"
+    )
     repo_id = HF_REPOS[bench_key]
     resolve_base = f"https://huggingface.co/datasets/{repo_id}/resolve/main"
     chosen_models = [m.removesuffix(".jsonl") for m in (models or DEFAULT_MODELS)]
     domain_filter = {d.strip().lower() for d in domains} if domains else None
 
     async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
+
         async def _download_model(mslug: str) -> tuple[str, list[dict[str, Any]]]:
             resp = await client.get(f"{resolve_base}/{mslug}.jsonl")
             resp.raise_for_status()
@@ -352,7 +370,11 @@ async def import_taubench(
             by_tid[tid] = row
         rows_by_model[mslug] = by_tid
 
-    shared_tids = sorted(set.intersection(*(set(m.keys()) for m in rows_by_model.values()))) if rows_by_model else []
+    shared_tids = (
+        sorted(set.intersection(*(set(m.keys()) for m in rows_by_model.values())))
+        if rows_by_model
+        else []
+    )
     if max_tasks_per_domain is not None and max_tasks_per_domain > 0:
         kept: list[str] = []
         per_dom: dict[str, int] = {}

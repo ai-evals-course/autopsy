@@ -27,7 +27,11 @@ def detect_format(payload: Any) -> str:
     if isinstance(payload, dict):
         if "resourceSpans" in payload:
             return "otlp"
-        if "cascadeId" in payload or "trajectory" in payload or ("contents" in payload and isinstance(payload["contents"], list)):
+        if (
+            "cascadeId" in payload
+            or "trajectory" in payload
+            or ("contents" in payload and isinstance(payload["contents"], list))
+        ):
             return "antigravity"
         if "observations" in payload or ("trace" in payload and isinstance(payload["trace"], dict)):
             return "langfuse"
@@ -38,20 +42,33 @@ def detect_format(payload: Any) -> str:
     if isinstance(payload, list) and payload:
         first = payload[0]
         if isinstance(first, dict):
-            if first.get("type") == "session" and (first.get("harness") == "openclaw" or "trace_status" in first):
-                return "openclaw"
-            if first.get("type") in ("session_meta", "turn_context", "response_item", "event_msg") and (
-                "payload" in first or "call_id" in first
+            if first.get("type") == "session" and (
+                first.get("harness") == "openclaw" or "trace_status" in first
             ):
+                return "openclaw"
+            if first.get("type") in (
+                "session_meta",
+                "turn_context",
+                "response_item",
+                "event_msg",
+            ) and ("payload" in first or "call_id" in first):
                 return "codex"
             if "sessionId" in first or (
                 first.get("type") in ("user", "assistant", "system", "summary")
                 and isinstance(first.get("message"), dict)
             ):
                 return "claude_code"
-            if first.get("role") in ("user", "assistant") and isinstance(first.get("message"), dict) and "sessionId" not in first:
+            if (
+                first.get("role") in ("user", "assistant")
+                and isinstance(first.get("message"), dict)
+                and "sessionId" not in first
+            ):
                 return "cursor"
-            if "cascadeId" in first or "trajectory" in first or ("contents" in first and isinstance(first["contents"], list)):
+            if (
+                "cascadeId" in first
+                or "trajectory" in first
+                or ("contents" in first and isinstance(first["contents"], list))
+            ):
                 return "antigravity"
             if "resourceSpans" in first:
                 return "otlp"
@@ -221,12 +238,16 @@ def import_path_into_store(
 ) -> dict[str, Any]:
     p = Path(path).expanduser()
     if p.is_file() and p.suffix.lower() == ".zip":
-        return import_zip_bytes_into_store(store, p.read_bytes(), fmt=fmt, scrub_secrets=scrub_secrets)
+        return import_zip_bytes_into_store(
+            store, p.read_bytes(), fmt=fmt, scrub_secrets=scrub_secrets
+        )
 
     files: list[Path]
     if p.is_dir():
         files = sorted(
-            f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in (".jsonl", ".json", ".txt")
+            f
+            for f in p.rglob("*")
+            if f.is_file() and f.suffix.lower() in (".jsonl", ".json", ".txt")
         )
     elif p.is_file():
         files = [p]

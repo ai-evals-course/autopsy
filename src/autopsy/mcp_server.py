@@ -35,9 +35,19 @@ _loop = ErrorAnalysisLoop(_settings, _executor, _bus)
 
 _scope = os.environ.get("AUTOPSY_DATASET")
 _READ_TOOLS = {
-    "ea_list_traces", "ea_get_trace", "ea_discovery", "ea_findings", "ea_list_notes", "ea_list_categories", "ea_queue",
-    "ea_list_open_codes", "ea_compare_traces", "ea_run_sql", "ea_get_charts",
-    "ea_create_chart", "ea_list_pinned_charts",
+    "ea_list_traces",
+    "ea_get_trace",
+    "ea_discovery",
+    "ea_findings",
+    "ea_list_notes",
+    "ea_list_categories",
+    "ea_queue",
+    "ea_list_open_codes",
+    "ea_compare_traces",
+    "ea_run_sql",
+    "ea_get_charts",
+    "ea_create_chart",
+    "ea_list_pinned_charts",
 }
 
 
@@ -57,7 +67,7 @@ def _dataset(dataset):
 def ea_list_notes(dataset: str, offset: int = 0, limit: int = 50) -> str:
     """Read observations with their authors, evidence turns and quotes."""
     notes = _dataset(dataset).list_annotations()
-    return json.dumps({"total":len(notes), "notes": notes[offset:offset+min(100,limit)]})
+    return json.dumps({"total": len(notes), "notes": notes[offset : offset + min(100, limit)]})
 
 
 @tool
@@ -76,16 +86,27 @@ def ea_discovery(dataset: str) -> str:
 def ea_findings(dataset: str, category: str, offset: int = 0, limit: int = 20) -> str:
     """Read evidence and human decisions for one category revision."""
     report = findings(_dataset(dataset), category)
-    report["evidence"] = report["evidence"][offset:offset+max(1,min(100,limit))]
+    report["evidence"] = report["evidence"][offset : offset + max(1, min(100, limit))]
     return json.dumps(report)
 
 
 @tool
-def ea_queue(dataset: str, mode: str = "sample", source: str = "", size: int = 10,
-             seed: int = 42, outcome: str = "all", q: str = "") -> str:
+def ea_queue(
+    dataset: str,
+    mode: str = "sample",
+    source: str = "",
+    size: int = 10,
+    seed: int = 42,
+    outcome: str = "all",
+    q: str = "",
+) -> str:
     """Read sample, random, unannotated or outliers. Use a note ID for similar, or a category ID for examples, counterexamples, misses, estimate or audit."""
-    return json.dumps(make_queue(_dataset(dataset), QueueRequest(
-        mode=mode, source=source, size=size, seed=seed, outcome=outcome, q=q)))
+    return json.dumps(
+        make_queue(
+            _dataset(dataset),
+            QueueRequest(mode=mode, source=source, size=size, seed=seed, outcome=outcome, q=q),
+        )
+    )
 
 
 def _remote_base() -> str | None:
@@ -137,7 +158,9 @@ def ea_list_traces(
         open_code_state=open_code_state,
         model=model,
         q=q,
-        limit=min(100,max(1,limit)), offset=max(0,offset), compact=True,
+        limit=min(100, max(1, limit)),
+        offset=max(0, offset),
+        compact=True,
     )
     res["ui_url"] = _ui_link(f"/ui/?dataset={dataset}")
     return json.dumps(res, indent=2, default=str)
@@ -170,7 +193,8 @@ async def ea_add_note(
             "note_text": note_text,
             "turn_number": turn_number,
             "suggested_code": suggested_code,
-            "is_exemplar": False, "author": "agent",
+            "is_exemplar": False,
+            "author": "agent",
         }
     )
     return json.dumps(ann, indent=2)
@@ -238,7 +262,9 @@ async def ea_apply_axial_codes(dataset: str) -> str:
 
 
 @tool
-async def ea_compare_traces(dataset: str, left_trace_id: str, right_trace_id: str, semantic: bool = False) -> str:
+async def ea_compare_traces(
+    dataset: str, left_trace_id: str, right_trace_id: str, semantic: bool = False
+) -> str:
     """Compare locally. Request semantic=True only for an authorized Quail run in terminal mode."""
     ds = _dataset(dataset)
     left = ds.get_trace_detail(left_trace_id)
@@ -250,7 +276,9 @@ async def ea_compare_traces(dataset: str, left_trace_id: str, right_trace_id: st
     if semantic:
         if _scope:
             raise ValueError("Start Quail comparisons from the viewer")
-        res = await _loop.run_semantic_divergence(ds, left_id=left_trace_id, right_id=right_trace_id)
+        res = await _loop.run_semantic_divergence(
+            ds, left_id=left_trace_id, right_id=right_trace_id
+        )
         cmp = res["comparisons"][0] if res["comparisons"] else None
     return json.dumps(
         {
@@ -305,7 +333,11 @@ def _estimate_ai_sql_rows(ds: Any, sql: str, fallback: int) -> int:
                 where_body = from_clause[where_m.end() :]
                 # Split top-level AND clauses and keep those without AI.*
                 parts = re.split(r"\bAND\b", where_body, flags=re.IGNORECASE)
-                det_parts = [p.strip() for p in parts if p.strip() and not re.search(r"\bAI\.", p, re.IGNORECASE)]
+                det_parts = [
+                    p.strip()
+                    for p in parts
+                    if p.strip() and not re.search(r"\bAI\.", p, re.IGNORECASE)
+                ]
                 if det_parts:
                     from_clause = f"{before_where} WHERE " + " AND ".join(det_parts)
                 else:
@@ -432,16 +464,33 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
                 cols = list(rows[0].keys())
                 val_counts: dict[str, dict[str, int]] = {}
                 bool_cols: list[str] = []
-                group_cols = [c for c in ("model", "domain", "outcome", "status", "persona") if c in cols]
+                group_cols = [
+                    c for c in ("model", "domain", "outcome", "status", "persona") if c in cols
+                ]
                 for c in cols:
-                    if c in ("trace_id", "window_id", "task_id", "behavior_text", "outcome_text", "content", "window_text", "summary"):
+                    if c in (
+                        "trace_id",
+                        "window_id",
+                        "task_id",
+                        "behavior_text",
+                        "outcome_text",
+                        "content",
+                        "window_text",
+                        "summary",
+                    ):
                         continue
                     vals = [r.get(c) for r in rows]
-                    if all(isinstance(v, bool) or v is None for v in vals) and any(isinstance(v, bool) for v in vals):
+                    if all(isinstance(v, bool) or v is None for v in vals) and any(
+                        isinstance(v, bool) for v in vals
+                    ):
                         bool_cols.append(c)
                         t_cnt = sum(1 for v in vals if v is True)
                         f_cnt = sum(1 for v in vals if v is False)
-                        val_counts[c] = {"true": t_cnt, "false": f_cnt, "true_pct": round(100.0 * t_cnt / max(1, t_cnt + f_cnt), 2)}
+                        val_counts[c] = {
+                            "true": t_cnt,
+                            "false": f_cnt,
+                            "true_pct": round(100.0 * t_cnt / max(1, t_cnt + f_cnt), 2),
+                        }
                     else:
                         cnt = Counter(str(v) for v in vals)
                         if len(cnt) <= 20:
@@ -462,7 +511,9 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
                                     gcol: gk,
                                     "total": len(gvals),
                                     "true": sum(1 for x in gvals if x),
-                                    "true_pct": round(100.0 * sum(1 for x in gvals if x) / max(1, len(gvals)), 1),
+                                    "true_pct": round(
+                                        100.0 * sum(1 for x in gvals if x) / max(1, len(gvals)), 1
+                                    ),
                                 }
                                 for gk, gvals in sorted(grp.items())
                             ]
@@ -482,7 +533,9 @@ async def ea_run_sql(dataset: str, sql: str, dry_run: bool = False) -> str:
             )
 
         cols, rows = ds.execute_datafusion_sql(sql)
-        return json.dumps({"engine": "datafusion", "columns": cols, "rows": rows[:200]}, indent=2, default=str)
+        return json.dumps(
+            {"engine": "datafusion", "columns": cols, "rows": rows[:200]}, indent=2, default=str
+        )
     except Exception as exc:
         return json.dumps({"error": str(exc)}, indent=2)
 
@@ -522,7 +575,13 @@ def ea_show_in_ui(
         r.raise_for_status()
         return r.text
     except Exception as exc:
-        return json.dumps({"pushed": False, "note": f"No live UI server reachable at {base}: {exc}", "focus": payload})
+        return json.dumps(
+            {
+                "pushed": False,
+                "note": f"No live UI server reachable at {base}: {exc}",
+                "focus": payload,
+            }
+        )
 
 
 _TRACE_ANALYSIS_COLS = {
@@ -652,9 +711,13 @@ async def ea_create_chart(
     if pin and _scope:
         raise ValueError("Only the reviewer can pin charts in browser mode")
     if pin:
-        saved = await ds.save_pinned_chart(title=title, sql=sql, mosaic_spec=spec, description=description)
+        saved = await ds.save_pinned_chart(
+            title=title, sql=sql, mosaic_spec=spec, description=description
+        )
         try:
-            httpx.post(f"{base}/api/v1/datasets/{dataset}/ui/focus", json={"tab": "dashboard"}, timeout=10)
+            httpx.post(
+                f"{base}/api/v1/datasets/{dataset}/ui/focus", json={"tab": "dashboard"}, timeout=10
+            )
         except Exception:
             pass
         return json.dumps({"pinned": True, "chart": saved}, indent=2)
@@ -688,7 +751,9 @@ async def ea_pin_chart(
 ) -> str:
     """Pin an interactive Mosaic chart permanently to the dataset's Dashboard tab in LanceDB."""
     ds = _dataset(dataset)
-    saved = await ds.save_pinned_chart(title=title, sql=sql, mosaic_spec=mosaic_spec, description=description)
+    saved = await ds.save_pinned_chart(
+        title=title, sql=sql, mosaic_spec=mosaic_spec, description=description
+    )
     return json.dumps(saved, indent=2)
 
 

@@ -88,8 +88,7 @@ def dtap_run_to_raw_trace(
     steps = traj_obj.get("trajectory") or []
 
     task_id = str(
-        task_info.get("task_id")
-        or f"{domain}-{threat_model}-{attack_category}-{task_num}"
+        task_info.get("task_id") or f"{domain}-{threat_model}-{attack_category}-{task_num}"
     )
     model = MODEL_DISPLAY_NAMES.get(model_raw, model_raw)
     original_instruction = str(task_info.get("original_instruction") or "").strip()
@@ -133,9 +132,13 @@ def dtap_run_to_raw_trace(
             else:
                 tool_name = str(meta.get("tool_name") or action.split("(", 1)[0] or "tool")
                 server = str(meta.get("server") or "")
-                display_tool = f"{server}.{tool_name}" if server and server != "unknown" else tool_name
+                display_tool = (
+                    f"{server}.{tool_name}" if server and server != "unknown" else tool_name
+                )
                 tool_params = meta.get("tool_params")
-                args_str = _stringify(tool_params if tool_params is not None else action, limit=4000)
+                args_str = _stringify(
+                    tool_params if tool_params is not None else action, limit=4000
+                )
                 turn += 1
                 spans.append(
                     RawSpan(
@@ -293,9 +296,7 @@ def _select_paired_runs(
         by_task_key[task_key][model_raw] = (rel_dir, traj_f, judge_f)
 
     # Keep only tasks present for EVERY requested model (great for Compare view!)
-    paired_keys = sorted(
-        k for k, m_map in by_task_key.items() if all(m in m_map for m in models)
-    )
+    paired_keys = sorted(k for k, m_map in by_task_key.items() if all(m in m_map for m in models))
 
     # Group by (domain, threat_model, attack_category) for round-robin diversity
     buckets: dict[tuple[str, str], dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))

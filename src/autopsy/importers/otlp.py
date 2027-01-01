@@ -69,8 +69,14 @@ def parse_otlp_json(payload: dict[str, Any]) -> list[RawTrace]:
                 or attrs.get("gen_ai.response.model")
                 or ""
             )
-            tin = int(attrs.get("gen_ai.usage.input_tokens") or attrs.get("llm.token_count.prompt") or 0)
-            tout = int(attrs.get("gen_ai.usage.output_tokens") or attrs.get("llm.token_count.completion") or 0)
+            tin = int(
+                attrs.get("gen_ai.usage.input_tokens") or attrs.get("llm.token_count.prompt") or 0
+            )
+            tout = int(
+                attrs.get("gen_ai.usage.output_tokens")
+                or attrs.get("llm.token_count.completion")
+                or 0
+            )
             tokens_in += tin
             tokens_out += tout
 
@@ -151,9 +157,7 @@ def parse_otlp_json(payload: dict[str, Any]) -> list[RawTrace]:
                     )
                 )
 
-        duration_ms = (
-            max(0, (max_end - min_start) // 1_000_000) if (min_start and max_end) else 0
-        )
+        duration_ms = max(0, (max_end - min_start) // 1_000_000) if (min_start and max_end) else 0
         traces.append(
             RawTrace(
                 external_id=tid,

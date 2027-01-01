@@ -17,7 +17,10 @@ def test_claude_code_importer_and_secret_scrubbing(tmp_path: Path) -> None:
             "cwd": "/repo/my-app",
             "gitBranch": "fix/auth",
             "timestamp": "2026-12-06T10:00:00Z",
-            "message": {"role": "user", "content": "Fix auth bug using key sk-1234567890abcdefghijklmnop"},
+            "message": {
+                "role": "user",
+                "content": "Fix auth bug using key sk-1234567890abcdefghijklmnop",
+            },
         },
         {
             "type": "assistant",
@@ -30,7 +33,12 @@ def test_claude_code_importer_and_secret_scrubbing(tmp_path: Path) -> None:
                 "content": [
                     {"type": "thinking", "thinking": "Let me inspect auth.py"},
                     {"type": "text", "text": "Running pytest now."},
-                    {"type": "tool_use", "id": "tu_1", "name": "bash", "input": {"command": "pytest tests/"}},
+                    {
+                        "type": "tool_use",
+                        "id": "tu_1",
+                        "name": "bash",
+                        "input": {"command": "pytest tests/"},
+                    },
                 ],
             },
         },
@@ -41,7 +49,12 @@ def test_claude_code_importer_and_secret_scrubbing(tmp_path: Path) -> None:
             "message": {
                 "role": "user",
                 "content": [
-                    {"type": "tool_result", "tool_use_id": "tu_1", "is_error": True, "content": "FAILED test_login"}
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "tu_1",
+                        "is_error": True,
+                        "content": "FAILED test_login",
+                    }
                 ],
             },
         },
@@ -68,7 +81,9 @@ def test_otlp_importer() -> None:
     payload = {
         "resourceSpans": [
             {
-                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "my-agent"}}]},
+                "resource": {
+                    "attributes": [{"key": "service.name", "value": {"stringValue": "my-agent"}}]
+                },
                 "scopeSpans": [
                     {
                         "spans": [
@@ -79,9 +94,18 @@ def test_otlp_importer() -> None:
                                 "startTimeUnixNano": "1000000000",
                                 "endTimeUnixNano": "2500000000",
                                 "attributes": [
-                                    {"key": "gen_ai.request.model", "value": {"stringValue": "qwen4-35b"}},
-                                    {"key": "gen_ai.prompt", "value": {"stringValue": "Summarize this"}},
-                                    {"key": "gen_ai.completion", "value": {"stringValue": "Here is the summary."}},
+                                    {
+                                        "key": "gen_ai.request.model",
+                                        "value": {"stringValue": "qwen4-35b"},
+                                    },
+                                    {
+                                        "key": "gen_ai.prompt",
+                                        "value": {"stringValue": "Summarize this"},
+                                    },
+                                    {
+                                        "key": "gen_ai.completion",
+                                        "value": {"stringValue": "Here is the summary."},
+                                    },
                                 ],
                             }
                         ]
@@ -102,7 +126,14 @@ def test_langfuse_and_braintrust_importers() -> None:
     lf = {
         "trace": {"id": "lf_1", "name": "eval-run"},
         "observations": [
-            {"id": "o1", "type": "GENERATION", "name": "answer", "model": "qwen3.8", "input": "Hi", "output": "Hello"}
+            {
+                "id": "o1",
+                "type": "GENERATION",
+                "name": "answer",
+                "model": "qwen3.8",
+                "input": "Hi",
+                "output": "Hello",
+            }
         ],
         "scores": [{"name": "correct", "value": 0.0}],
     }
@@ -134,10 +165,29 @@ def test_codex_cursor_antigravity_and_zip_importers(tmp_path: Path) -> None:
     from autopsy.importers import import_zip_bytes_into_store
 
     codex_lines = [
-        {"type": "session_meta", "timestamp": "2026-12-06T12:00:00Z", "payload": {"id": "cx-1", "cwd": "/repo/api", "model": "gpt-5.4-codex"}},
+        {
+            "type": "session_meta",
+            "timestamp": "2026-12-06T12:00:00Z",
+            "payload": {"id": "cx-1", "cwd": "/repo/api", "model": "gpt-5.4-codex"},
+        },
         {"type": "event_msg", "payload": {"type": "user_message", "message": "Fix flaky test"}},
-        {"type": "response_item", "payload": {"type": "function_call", "call_id": "c1", "name": "shell", "arguments": '{"cmd":"pytest"}'}},
-        {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": "Exit code: 1\nFAILED test_foo"}},
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call",
+                "call_id": "c1",
+                "name": "shell",
+                "arguments": '{"cmd":"pytest"}',
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call_output",
+                "call_id": "c1",
+                "output": "Exit code: 1\nFAILED test_foo",
+            },
+        },
     ]
     fmt_cx, cx_traces = parse_text_payload("\n".join(json.dumps(x) for x in codex_lines))
     assert fmt_cx == "codex"
@@ -154,9 +204,18 @@ def test_codex_cursor_antigravity_and_zip_importers(tmp_path: Path) -> None:
         "cascadeId": "ag-99",
         "model": "gemini-4-neon",
         "steps": [
-            {"type": "CORTEX_STEP_TYPE_USER_INPUT", "userInput": {"userResponse": "Refactor router"}},
-            {"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "plannerResponse": {"thinking": "Inspect routes", "response": "Updating router.ts"}},
-            {"type": "CORTEX_STEP_TYPE_RUN_COMMAND", "runCommand": {"commandLine": "npm test", "combinedOutput": "FAIL", "exitCode": 1}},
+            {
+                "type": "CORTEX_STEP_TYPE_USER_INPUT",
+                "userInput": {"userResponse": "Refactor router"},
+            },
+            {
+                "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+                "plannerResponse": {"thinking": "Inspect routes", "response": "Updating router.ts"},
+            },
+            {
+                "type": "CORTEX_STEP_TYPE_RUN_COMMAND",
+                "runCommand": {"commandLine": "npm test", "combinedOutput": "FAIL", "exitCode": 1},
+            },
         ],
     }
     fmt_ag, ag_traces = parse_text_payload(json.dumps(ag_payload))
@@ -194,7 +253,10 @@ def test_openclaw_wildclawbench_importer(tmp_path: Path) -> None:
         {
             "type": "message",
             "timestamp": "2026-08-15T23:31:23Z",
-            "message": {"role": "user", "content": [{"type": "text", "text": "Extract 65 PDFs from papers.tar."}]},
+            "message": {
+                "role": "user",
+                "content": [{"type": "text", "text": "Extract 65 PDFs from papers.tar."}],
+            },
         },
         {
             "type": "message",
@@ -203,7 +265,12 @@ def test_openclaw_wildclawbench_importer(tmp_path: Path) -> None:
                 "role": "assistant",
                 "content": [
                     {"type": "thinking", "thinking": "Check workspace tools first."},
-                    {"type": "toolCall", "id": "tc1", "name": "exec", "arguments": {"command": "which pdftotext"}},
+                    {
+                        "type": "toolCall",
+                        "id": "tc1",
+                        "name": "exec",
+                        "arguments": {"command": "which pdftotext"},
+                    },
                 ],
             },
         },
@@ -238,14 +305,36 @@ def test_openclaw_wildclawbench_importer(tmp_path: Path) -> None:
 def test_codex_keeps_one_copy_of_each_message_and_leaves_outcome_unknown():
     from autopsy.importers.coding_agents import parse_codex_jsonl
 
-    trace, = parse_codex_jsonl([
-        {"type":"session_meta","payload":{"id":"session","cwd":"/work/project"}},
-        {"type":"event_msg","payload":{"type":"user_message","message":"Find the file"}},
-        {"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"Find the file"}]}},
-        {"type":"response_item","payload":{"type":"function_call","name":"read","call_id":"c"}},
-        {"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"Process exited with code 1"}},
-        {"type":"event_msg","payload":{"type":"agent_message","message":"I found another copy"}},
-    ])
-    assert [s.kind for s in trace.spans]==["user","tool_call","tool_result","assistant"]
+    (trace,) = parse_codex_jsonl(
+        [
+            {"type": "session_meta", "payload": {"id": "session", "cwd": "/work/project"}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "Find the file"}},
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"text": "Find the file"}],
+                },
+            },
+            {
+                "type": "response_item",
+                "payload": {"type": "function_call", "name": "read", "call_id": "c"},
+            },
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "c",
+                    "output": "Process exited with code 1",
+                },
+            },
+            {
+                "type": "event_msg",
+                "payload": {"type": "agent_message", "message": "I found another copy"},
+            },
+        ]
+    )
+    assert [s.kind for s in trace.spans] == ["user", "tool_call", "tool_result", "assistant"]
     assert trace.spans[2].is_error
-    assert trace.outcome==""
+    assert trace.outcome == ""

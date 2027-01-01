@@ -62,7 +62,9 @@ from autopsy.schemas import (
 from autopsy.store import StoreRegistry, slugify
 
 
-def _serialize_rows(rows: list[dict[str, Any]], fmt: str, envelope: dict[str, Any] | None = None) -> Response:
+def _serialize_rows(
+    rows: list[dict[str, Any]], fmt: str, envelope: dict[str, Any] | None = None
+) -> Response:
     if fmt == "json":
         return JSONResponse(envelope if envelope is not None else {"rows": rows})
 
@@ -93,7 +95,10 @@ def _serialize_rows(rows: list[dict[str, Any]], fmt: str, envelope: dict[str, An
 
     if fmt == "parquet":
         flat_rows = [
-            {k: (json.dumps(v, default=str) if isinstance(v, (dict, list)) else v) for k, v in r.items()}
+            {
+                k: (json.dumps(v, default=str) if isinstance(v, (dict, list)) else v)
+                for k, v in r.items()
+            }
             for r in rows
         ]
         tbl = pa.Table.from_pylist(flat_rows) if flat_rows else pa.table({})
@@ -139,15 +144,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def same_origin(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and origin != str(request.base_url).rstrip("/"):
-            return JSONResponse({"detail":"Use the Autopsy server origin"}, 403)
+            return JSONResponse({"detail": "Use the Autopsy server origin"}, 403)
         if cfg.host in ("127.0.0.1", "localhost", "::1") and request.url.hostname not in (
-            "127.0.0.1", "localhost", "::1", "testserver"
+            "127.0.0.1",
+            "localhost",
+            "::1",
+            "testserver",
         ):
-            return JSONResponse({"detail":"Use the loopback address"}, 403)
+            return JSONResponse({"detail": "Use the loopback address"}, 403)
         return await call_next(request)
 
     @app.exception_handler(QuailUnavailableError)
-    async def quail_unavailable_handler(_request: Request, exc: QuailUnavailableError) -> JSONResponse:
+    async def quail_unavailable_handler(
+        _request: Request, exc: QuailUnavailableError
+    ) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.exception_handler(VoiceImportError)
@@ -314,7 +324,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/d/{dataset}/annotations")
     @app.get("/d/{dataset}/annotations.{fmt}")
-    async def annotations_view(dataset: str, fmt: str = "json", trace_id: str | None = None) -> Response:
+    async def annotations_view(
+        dataset: str, fmt: str = "json", trace_id: str | None = None
+    ) -> Response:
         ds = registry.get_dataset(dataset)
         items = ds.list_annotations(trace_id=trace_id)
         return _serialize_rows(items, fmt, {"dataset": dataset, "annotations": items})
@@ -335,7 +347,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/d/{dataset}/sql")
     @app.get("/d/{dataset}/sql.{fmt}")
-    async def sql_get_view(dataset: str, sql: str, fmt: str = "json", dry_run: bool = False) -> Response:
+    async def sql_get_view(
+        dataset: str, sql: str, fmt: str = "json", dry_run: bool = False
+    ) -> Response:
         ds = registry.get_dataset(dataset)
         if is_ai_sql(sql):
             tbls = ds.build_quail_tables(sql)
@@ -382,7 +396,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await seed_demo_dataset(ds)
 
     @app.post("/api/v1/datasets/{dataset}/import-wildclaw")
-    async def import_wildclaw(dataset: str, body: ImportWildClawRequest | None = None) -> dict[str, Any]:
+    async def import_wildclaw(
+        dataset: str, body: ImportWildClawRequest | None = None
+    ) -> dict[str, Any]:
         from autopsy.wildclaw import import_wildclawbench
 
         req_body = body or ImportWildClawRequest()
@@ -418,7 +434,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raw_bytes = await up.read()
                 fname = up.filename or "upload.jsonl"
                 if fname.lower().endswith(".zip"):
-                    res = import_zip_bytes_into_store(ds, raw_bytes, fmt=fmt, scrub_secrets=scrub_secrets)
+                    res = import_zip_bytes_into_store(
+                        ds, raw_bytes, fmt=fmt, scrub_secrets=scrub_secrets
+                    )
                     formats_seen.update(res.get("formats", []))
                 else:
                     raw_text = raw_bytes.decode("utf-8", errors="replace")
@@ -514,9 +532,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             mode = "uncoded_first" if body.run_type == "open_code_uncoded" else "refresh_all"
             try:
                 return await loop.start_open_coding_run(
-                    ds, mode=mode, limit=body.limit, dry_run=body.dry_run,
+                    ds,
+                    mode=mode,
+                    limit=body.limit,
+                    dry_run=body.dry_run,
                     assisted=body.example_ids if body.run_type == "assisted" else None,
-                    preview_id=body.preview_id, seed=body.seed,
+                    preview_id=body.preview_id,
+                    seed=body.seed,
                 )
             except RuntimeError as exc:
                 if isinstance(exc, QuailUnavailableError):
@@ -569,13 +591,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         categories = ds.list_axial_codes(include_archived=True)
         existing = next((c for c in categories if c["axial_code_id"] == body.extend_id), None)
         if body.extend_id:
-            if (not existing or existing["status"] != "active"
+            if (
+                not existing
+                or existing["status"] != "active"
                 or existing["updated_at"] != body.extend_revision
-                or not body.annotation_ids or body.split_from or body.move_traces):
+                or not body.annotation_ids
+                or body.split_from
+                or body.move_traces
+            ):
                 raise HTTPException(409, "Reopen the current category before adding examples.")
             slug = existing["slug"]
         elif any(c["slug"] == slug for c in categories):
-            raise HTTPException(409, "Name already in use. Edit the existing category or choose another name.")
+            raise HTTPException(
+                409, "Name already in use. Edit the existing category or choose another name."
+            )
         ids = set(body.annotation_ids)
         selected = [a for a in ds.list_annotations() if a["annotation_id"] in ids]
         if len(selected) != len(ids):
@@ -583,22 +612,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if body.note_versions is not None and body.note_versions != {
             a["annotation_id"]: a["updated_at"] for a in selected
         }:
-            raise HTTPException(409, "Notes changed during review. Reopen Group notes to review the latest evidence.")
-        move=set(body.move_traces)
+            raise HTTPException(
+                409,
+                "Notes changed during review. Reopen Group notes to review the latest evidence.",
+            )
+        move = set(body.move_traces)
         if body.split_from or move:
-            tagged={r["trace_id"] for r in ds.read_rows("trace_axial_codes") if r["axial_code_id"] == body.split_from}
+            tagged = {
+                r["trace_id"]
+                for r in ds.read_rows("trace_axial_codes")
+                if r["axial_code_id"] == body.split_from
+            }
             if ids or not move or not move < tagged:
-                raise HTTPException(409, "Select a nonempty subset of the original category to move")
+                raise HTTPException(
+                    409, "Select a nonempty subset of the original category to move"
+                )
         item = existing or await ds.upsert_axial_code({**body.model_dump(), "slug": slug})
         if move:
-            await ds.split_category(body.split_from,item,move)
+            await ds.split_category(body.split_from, item, move)
         if selected:
             by_trace = {a["trace_id"]: a for a in selected}
-            await ds.set_trace_axial_codes([
-                {"trace_id": tid, "axial_code_id": item["axial_code_id"], "axial_slug": slug,
-                 "source": "human", "evidence_turn": a["turn_number"], "evidence_quote": a["quoted_excerpt"],
-                 "verified": True, "confidence": 1.0} for tid, a in by_trace.items()
-            ], replace_all=False)
+            await ds.set_trace_axial_codes(
+                [
+                    {
+                        "trace_id": tid,
+                        "axial_code_id": item["axial_code_id"],
+                        "axial_slug": slug,
+                        "source": "human",
+                        "evidence_turn": a["turn_number"],
+                        "evidence_quote": a["quoted_excerpt"],
+                        "verified": True,
+                        "confidence": 1.0,
+                    }
+                    for tid, a in by_trace.items()
+                ],
+                replace_all=False,
+            )
         bus.publish(dataset, "axial_applied", {})
         return item
 
@@ -634,9 +683,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"dataset": dataset, "axial_codes": items}
 
     @app.post("/api/v1/datasets/{dataset}/axial-codes/apply")
-    async def apply_axial_codes(dataset: str, dry_run:bool=False) -> dict[str, Any]:
+    async def apply_axial_codes(dataset: str, dry_run: bool = False) -> dict[str, Any]:
         ds = registry.get_dataset(dataset)
-        return await loop.apply_axial_codes_with_quail(ds,dry_run=dry_run)
+        return await loop.apply_axial_codes_with_quail(ds, dry_run=dry_run)
 
     @app.delete("/api/v1/datasets/{dataset}/axial-codes")
     async def clear_axial_codes(dataset: str) -> dict[str, Any]:
@@ -659,10 +708,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dataset: str,
         left_id: str | None = None,
         right_id: str | None = None,
-        dry_run: bool=False,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         ds = registry.get_dataset(dataset)
-        return await loop.run_semantic_divergence(ds, left_id=left_id, right_id=right_id,dry_run=dry_run)
+        return await loop.run_semantic_divergence(
+            ds, left_id=left_id, right_id=right_id, dry_run=dry_run
+        )
 
     @app.get("/d/{dataset}/dashboard")
     @app.get("/d/{dataset}/dashboard.{fmt}")
@@ -758,7 +809,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/quail/connect")
     async def quail_connect(body: QuailConnectRequest) -> dict[str, Any]:
         ep = body.endpoint.strip().rstrip("/")
-        if not (ep.startswith("http://") or ep.startswith("https://") or ep.startswith("grpc://") or ep.startswith("grpc+tls://")):
+        if not (
+            ep.startswith("http://")
+            or ep.startswith("https://")
+            or ep.startswith("grpc://")
+            or ep.startswith("grpc+tls://")
+        ):
             raise HTTPException(
                 status_code=400,
                 detail="Endpoint must start with https://, http://, grpc://, or grpc+tls://",
@@ -827,7 +883,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 detail="Modal CLI not found on PATH. Install it with `uv pip install modal && modal setup`.",
             )
         if not modal_app_file.exists():
-            raise HTTPException(status_code=404, detail=f"Modal worker file not found: {modal_app_file}")
+            raise HTTPException(
+                status_code=404, detail=f"Modal worker file not found: {modal_app_file}"
+            )
         if modal_state["status"] in ("deploying", "warming"):
             return {"status": modal_state["status"], "logs": modal_state["logs"][-40:]}
 
@@ -871,7 +929,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if sec_proc.returncode != 0:
                     err = sec_out.decode("utf-8", errors="replace").strip()
                     modal_state["status"] = "failed"
-                    modal_state["error"] = f"Failed to create Modal secret `{modal_secret_name}`: {err}"
+                    modal_state["error"] = (
+                        f"Failed to create Modal secret `{modal_secret_name}`: {err}"
+                    )
                     modal_state["logs"].append(modal_state["error"])
                     return
 
@@ -903,14 +963,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     return
                 if not found_url:
                     modal_state["status"] = "failed"
-                    modal_state["error"] = "Deploy finished but no https://...modal.run URL was found in output."
+                    modal_state["error"] = (
+                        "Deploy finished but no https://...modal.run URL was found in output."
+                    )
                     return
 
                 cfg.quail_endpoint = found_url
                 cfg.quail_server_token = token
                 save_connection(cfg)
                 modal_state["status"] = "warming"
-                modal_state["logs"].append(f"Connected to {found_url} — warming H100 container & verifying auth…")
+                modal_state["logs"].append(
+                    f"Connected to {found_url} — warming H100 container & verifying auth…"
+                )
                 try:
                     async with httpx.AsyncClient(timeout=180.0) as http:
                         r = await http.get(f"{found_url}/health")
@@ -970,7 +1034,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"stopped": proc.returncode == 0, "output": text, "backend": executor.backend_mode}
 
     @app.post("/api/v1/datasets/{dataset}/agent/chat/stream")
-    async def agent_chat_stream(dataset: str, request: Request, body: AgentChatRequest) -> StreamingResponse:
+    async def agent_chat_stream(
+        dataset: str, request: Request, body: AgentChatRequest
+    ) -> StreamingResponse:
         if cfg.host not in ("127.0.0.1", "localhost", "::1"):
             raise HTTPException(403, "Run the local agent on a loopback server")
         ds = registry.get_dataset(dataset)
@@ -979,7 +1045,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if body.session_id and (not previous or previous[:2] != (dataset, body.provider)):
             raise HTTPException(409, "Session expired. Start a new chat.")
         stream = agent.chat_stream(
-            ds, provider=body.provider, message=body.message, panel_path=body.panel_path,
+            ds,
+            provider=body.provider,
+            message=body.message,
+            panel_path=body.panel_path,
             session_id=previous[2] if previous else None,
         )
 

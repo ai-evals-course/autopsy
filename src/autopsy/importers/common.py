@@ -86,7 +86,9 @@ def _cap(text: str, max_chars: int, keep_tail: bool = False) -> str:
     return text[:head] + f"\n[... {len(text) - max_chars} chars omitted ...]\n" + text[-tail:]
 
 
-def normalize_raw_trace(raw: RawTrace, *, scrub_secrets: bool = True) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def normalize_raw_trace(
+    raw: RawTrace, *, scrub_secrets: bool = True
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Convert a RawTrace into canonical (trace_row, span_rows) with digests and sparkline."""
     trace_id = f"tr_{hashlib.blake2b(f'{raw.source_format}:{raw.external_id}'.encode(), digest_size=4).hexdigest()}"
     now = utc_now()
@@ -150,7 +152,11 @@ def normalize_raw_trace(raw: RawTrace, *, scrub_secrets: bool = True) -> tuple[d
         spark_w = min(28, max(12, 12 + total_chars // 180))
         tool_names = [s["name"] for s in tspans if s["kind"] == "tool_call" and s["name"]]
         role_lbl = "User" if any(s["kind"] == "user" for s in tspans) else "Assistant"
-        lbl = f"{tool_names[0]}" + (" (error)" if has_err else "") if tool_names else f"{role_lbl} turn"
+        lbl = (
+            f"{tool_names[0]}" + (" (error)" if has_err else "")
+            if tool_names
+            else f"{role_lbl} turn"
+        )
 
         timeline.append(
             {
@@ -167,12 +173,18 @@ def normalize_raw_trace(raw: RawTrace, *, scrub_secrets: bool = True) -> tuple[d
             if s["kind"] == "thinking":
                 turn_lines.append(f"<thinking>{_cap(s['content'], 1200)}</thinking>")
             elif s["kind"] == "tool_call":
-                turn_lines.append(f"[TOOL CALL: {s['name']}] {_cap(s['args_json'] or s['content'], 1000)}")
+                turn_lines.append(
+                    f"[TOOL CALL: {s['name']}] {_cap(s['args_json'] or s['content'], 1000)}"
+                )
             elif s["kind"] == "tool_result":
                 err_tag = f" (exit {s['exit_code']})" if s["is_error"] else ""
-                turn_lines.append(f"[TOOL RESULT{err_tag}] {_cap(s['content'], 1500, keep_tail=True)}")
+                turn_lines.append(
+                    f"[TOOL RESULT{err_tag}] {_cap(s['content'], 1500, keep_tail=True)}"
+                )
             elif s["kind"] == "system":
-                turn_lines.append(f"[SYSTEM POLICY: {s['name'] or 'system'} ({len(s['content'])} chars)]")
+                turn_lines.append(
+                    f"[SYSTEM POLICY: {s['name'] or 'system'} ({len(s['content'])} chars)]"
+                )
             else:
                 turn_lines.append(_cap(s["content"], 2000))
         behavior_parts.append("\n".join(turn_lines))
@@ -180,7 +192,9 @@ def normalize_raw_trace(raw: RawTrace, *, scrub_secrets: bool = True) -> tuple[d
     behavior_text = _cap("\n\n".join(behavior_parts), 18000)
 
     outcome_parts = [behavior_text]
-    outcome_header = f"\n\n[OUTCOME & GRADER]\nOutcome: {raw.outcome or 'unknown'} | Status: {raw.status}"
+    outcome_header = (
+        f"\n\n[OUTCOME & GRADER]\nOutcome: {raw.outcome or 'unknown'} | Status: {raw.status}"
+    )
     if raw.reward is not None:
         outcome_header += f" | Reward: {raw.reward}"
     if raw.grader_evidence:
@@ -191,7 +205,11 @@ def normalize_raw_trace(raw: RawTrace, *, scrub_secrets: bool = True) -> tuple[d
     summary = raw.summary.strip()
     if not summary:
         # Derive a readable 1-line summary from the last assistant message or first user prompt
-        asst = [s["content"] for s in reversed(span_rows) if s["kind"] == "assistant" and s["content"].strip()]
+        asst = [
+            s["content"]
+            for s in reversed(span_rows)
+            if s["kind"] == "assistant" and s["content"].strip()
+        ]
         usr = [s["content"] for s in span_rows if s["kind"] == "user" and s["content"].strip()]
         pick = (asst[0] if asst else (usr[0] if usr else "")).replace("\n", " ").strip()
         summary = (pick[:137] + "...") if len(pick) > 140 else pick
